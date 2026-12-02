@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auraglobe-v4';
+const CACHE_NAME = 'auraglobe-v5';
 const ASSETS = [
   './',
   './index.html',
