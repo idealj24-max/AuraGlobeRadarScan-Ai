@@ -13,10 +13,16 @@
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
+    <!-- Flux caméra AR en arrière-plan (Masqué par défaut) -->
+    <video id="ar-camera-feed" autoplay playsinline muted></video>
+
     <div id="app-container">
         <header>
             <div class="logo">AuraGlobe<span>RadarScan-Ai</span></div>
-            <div class="status-badge" id="p2p-status"><span class="pulse-dot"></span> P2P Init...</div>
+            <div class="header-actions">
+                <button id="ar-toggle-btn" class="mini-btn ar-btn" title="Activer la Caméra AR">📷 AR</button>
+                <div class="status-badge" id="p2p-status"><span class="pulse-dot"></span> P2P Init...</div>
+            </div>
         </header>
 
         <!-- Vue Principale : Globe 3D -->
@@ -58,16 +64,19 @@
                 <div class="my-id-box">
                     <span class="id-label">Mon ID Nœud :</span>
                     <strong id="my-peer-id">Génération...</strong>
-                    <button id="copy-id-btn" class="mini-btn">Copier</button>
+                    <div class="id-btns">
+                        <button id="copy-id-btn" class="mini-btn">Copier</button>
+                        <button id="share-link-btn" class="mini-btn">Partager</button>
+                    </div>
                 </div>
                 <div class="connect-box">
-                    <input type="text" id="target-peer-id" placeholder="ID du nœud voisin...">
+                    <input type="text" id="target-peer-id" placeholder="ID du nœud voisin ou lien...">
                     <button id="connect-peer-btn" class="cyber-btn small">Relier</button>
                 </div>
             </div>
 
             <div class="chat-messages" id="chat-messages">
-                <div class="sys-msg">Canal P2P décentralisé prêt. Partage ton ID ou entre celui d'un appareil détecté sur le radar.</div>
+                <div class="sys-msg">Canal P2P décentralisé prêt. Partage ton lien ou entre l'ID d'un appareil détecté.</div>
             </div>
 
             <div class="chat-input-bar">
