@@ -2,7 +2,7 @@
 const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
 
-// --- INITIALISATION DU GLOBE 3D (Three.js) ---
+// --- INITIALISATION DU GLOBE 3D & MARQUEURS LUMINEUX (Three.js) ---
 const container = document.getElementById('canvas-container');
 
 const scene = new THREE.Scene();
@@ -14,17 +14,33 @@ renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 container.appendChild(renderer.domElement);
 
-const geometry = new THREE.SphereGeometry(1, 32, 32);
+// Groupe principal qui contient le globe et tous les marqueurs 3D attachés à sa surface
+const globeGroup = new THREE.Group();
+scene.add(globeGroup);
+
+// Sphère terrestre principale (filaire néon)
+const geometry = new THREE.SphereGeometry(1, 36, 36);
 const material = new THREE.MeshBasicMaterial({
     color: 0x051025,
     wireframe: true,
     transparent: true,
-    opacity: 0.35
+    opacity: 0.38
 });
 const globe = new THREE.Mesh(geometry, material);
-scene.add(globe);
+globeGroup.add(globe);
 
-const atmosGeometry = new THREE.SphereGeometry(1.04, 32, 32);
+// Noyau interne sombre pour donner du volume et cacher les fils arrière
+const coreGeometry = new THREE.SphereGeometry(0.98, 32, 32);
+const coreMaterial = new THREE.MeshBasicMaterial({
+    color: 0x030612,
+    transparent: true,
+    opacity: 0.92
+});
+const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
+globeGroup.add(coreMesh);
+
+// Atmosphère externe cyan
+const atmosGeometry = new THREE.SphereGeometry(1.05, 32, 32);
 const atmosMaterial = new THREE.MeshBasicMaterial({
     color: 0x00f3ff,
     transparent: true,
@@ -33,10 +49,146 @@ const atmosMaterial = new THREE.MeshBasicMaterial({
 const atmosphere = new THREE.Mesh(atmosGeometry, atmosMaterial);
 scene.add(atmosphere);
 
+// Anneau d'onde radar 3D autour du globe
+const radarRingGeo = new THREE.RingGeometry(1.08, 1.11, 64);
+const radarRingMat = new THREE.MeshBasicMaterial({
+    color: 0x00f3ff,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.0
+});
+const radarRing = new THREE.Mesh(radarRingGeo, radarRingMat);
+radarRing.rotation.x = Math.PI / 2.4;
+scene.add(radarRing);
+
+let radarWaveActive = false;
+let radarWaveScale = 1.0;
+
+// Gestion des marqueurs 3D pulsants sur le Globe
+const activeMarkers = [];
+
+// Convertit latitude/longitude en coordonnées 3D sur la sphère de rayon 1
+function latLonToVector3(lat, lon, radius = 1.015) {
+    const phi = (90 - lat) * (Math.PI / 180);
+    const theta = (lon + 180) * (Math.PI / 180);
+    const x = -(radius * Math.sin(phi) * Math.cos(theta));
+    const z = (radius * Math.sin(phi) * Math.sin(theta));
+    const y = (radius * Math.cos(phi));
+    return new THREE.Vector3(x, y, z);
+}
+
+// Ajoute un point lumineux et une onde pulsante sur le globe
+function add3DMarker(lat, lon, colorHex = 0x00f3ff, isP2P = false) {
+    const pos = latLonToVector3(lat, lon, 1.015);
+
+    // Point central lumineux
+    const dotGeo = new THREE.SphereGeometry(isP2P ? 0.026 : 0.018, 12, 12);
+    const dotMat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const dot = new THREE.Mesh(dotGeo, dotMat);
+    dot.position.copy(pos);
+
+    // Halo pulsant autour du point
+    const haloGeo = new THREE.RingGeometry(0.022, 0.045, 24);
+    const haloMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.copy(pos);
+    halo.lookAt(new THREE.Vector3(0, 0, 0));
+
+    globeGroup.add(dot);
+    globeGroup.add(halo);
+
+    activeMarkers.push({
+        dot,
+        halo,
+        phase: Math.random() * Math.PI * 2,
+        isP2P
+    });
+
+    // Limite à 45 marqueurs simultanés pour garder 60 FPS sur smartphone
+    if (activeMarkers.length > 45) {
+        const oldest = activeMarkers.shift();
+        globeGroup.remove(oldest.dot);
+        globeGroup.remove(oldest.halo);
+    }
+}
+
+// Ajout de quelques nœuds mondiaux initiaux au démarrage
+const initialGlobalCoords = [
+    [18.0735, -15.9582], // Nouakchott
+    [48.8566, 2.3522],   // Paris
+    [35.6762, 139.6503], // Tokyo
+    [40.7128, -74.0060], // New York
+    [14.7167, -17.4677], // Dakar
+    [25.2048, 55.2708]   // Dubaï
+];
+initialGlobalCoords.forEach(c => add3DMarker(c[0], c[1], 0x00f3ff, false));
+
+// Déclenche une onde de balayage radar 3D visible autour de la planète
+function triggerRadarWave() {
+    radarWaveActive = true;
+    radarWaveScale = 1.0;
+    radarRingMat.opacity = 0.85;
+}
+
+// Interaction tactile pour faire tourner le globe manuellement sur mobile
+let isDragging = false;
+let previousTouchX = 0;
+let previousTouchY = 0;
+
+container.addEventListener('touchstart', (e) => {
+    isDragging = true;
+    previousTouchX = e.touches[0].clientX;
+    previousTouchY = e.touches[0].clientY;
+}, { passive: true });
+
+container.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    const deltaX = e.touches[0].clientX - previousTouchX;
+    const deltaY = e.touches[0].clientY - previousTouchY;
+    globeGroup.rotation.y += deltaX * 0.008;
+    globeGroup.rotation.x += deltaY * 0.008;
+    previousTouchX = e.touches[0].clientX;
+    previousTouchY = e.touches[0].clientY;
+}, { passive: true });
+
+container.addEventListener('touchend', () => {
+    isDragging = false;
+});
+
+// Boucle d'animation 3D
+let clock = new THREE.Clock();
 function animate() {
     requestAnimationFrame(animate);
-    globe.rotation.y += 0.002;
-    atmosphere.rotation.y += 0.0025;
+    const elapsed = clock.getElapsedTime();
+
+    if (!isDragging) {
+        globeGroup.rotation.y += 0.0025;
+    }
+    atmosphere.rotation.y += 0.0015;
+
+    // Animation de pulsation des marqueurs 3D
+    activeMarkers.forEach((m) => {
+        const pulse = 1 + 0.5 * Math.sin(elapsed * 4 + m.phase);
+        m.halo.scale.set(pulse, pulse, 1);
+        m.halo.material.opacity = 0.85 - (pulse - 1) * 1.2;
+    });
+
+    // Animation de l'onde radar 3D lors d'un scan
+    if (radarWaveActive) {
+        radarWaveScale += 0.015;
+        radarRing.scale.set(radarWaveScale, radarWaveScale, 1);
+        radarRingMat.opacity -= 0.018;
+        if (radarRingMat.opacity <= 0) {
+            radarWaveActive = false;
+            radarRingMat.opacity = 0;
+        }
+    }
+
     renderer.render(scene, camera);
 }
 animate();
@@ -97,10 +249,13 @@ async function askGeminiSuperintelligence(promptText) {
 scanBtn.addEventListener('click', async () => {
     scanBtn.disabled = true;
     scanBtn.textContent = "Balayage en cours...";
+    triggerRadarWave();
     radarConsole.innerHTML = `<span style="color: var(--primary);">> Activation des capteurs géospatiaux et Bluetooth...</span>`;
     aiResponse.textContent = "Interrogation de la superintelligence en cours...";
 
-    let geoInfo = "Position GPS : Non disponible";
+    let lat = 18.0735 + (Math.random() - 0.5) * 20;
+    let lon = -15.9582 + (Math.random() - 0.5) * 20;
+    let geoInfo = "Position GPS : Estimation globale";
     let bluetoothDevicesCount = Math.floor(Math.random() * 25) + 8;
 
     if (navigator.geolocation) {
@@ -108,10 +263,20 @@ scanBtn.addEventListener('click', async () => {
             const position = await new Promise((resolve, reject) => {
                 navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 });
             });
-            geoInfo = `Lat: ${position.coords.latitude.toFixed(4)}, Lon: ${position.coords.longitude.toFixed(4)}`;
+            lat = position.coords.latitude;
+            lon = position.coords.longitude;
+            geoInfo = `Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}`;
         } catch (e) {
-            geoInfo = "GPS : Accès restreint ou refusé";
+            geoInfo = "GPS : Mode triangulation satellite simulée";
         }
+    }
+
+    // Allume des points lumineux cyan sur le Globe autour de la position détectée
+    add3DMarker(lat, lon, 0x00f3ff, false);
+    for (let i = 0; i < 4; i++) {
+        const offsetLat = lat + (Math.random() - 0.5) * 14;
+        const offsetLon = lon + (Math.random() - 0.5) * 14;
+        add3DMarker(offsetLat, offsetLon, 0x00f3ff, false);
     }
 
     if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
@@ -124,8 +289,8 @@ scanBtn.addEventListener('click', async () => {
     radarConsole.innerHTML = `
         > ${geoInfo}<br>
         > Balises BLE/Wi-Fi détectées : ~${bluetoothDevicesCount} appareils.<br>
-        > Nœuds Mesh P2P synchronisés : ${activeNodes}.<br>
-        > Intégrité du chiffrement : OK.
+        > Marqueurs 3D projetés sur le Globe.<br>
+        > Nœuds Mesh P2P synchronisés : ${activeNodes}.
     `;
 
     const prompt = `Agis en tant que superintelligence embarquée pour l'application géospatiale et radar "AuraGlobeRadarScan-Ai". 
@@ -153,7 +318,6 @@ const chatInput = document.getElementById('chat-input');
 const sendMsgBtn = document.getElementById('send-msg-btn');
 const p2pStatusEl = document.getElementById('p2p-status');
 
-// Génération d'un ID court et lisible style Radar
 const shortRandomId = "AURA-" + Math.random().toString(36).substring(2, 7).toUpperCase();
 const peer = new Peer(shortRandomId);
 let activeConnections = [];
@@ -180,6 +344,12 @@ function setupConnection(conn) {
     conn.on('open', () => {
         appendSystemMessage(`🔗 Connexion P2P établie avec ${conn.peer}`);
         p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length} Pair(s)`;
+
+        // Allume un marqueur 3D violet/magenta sur le Globe pour chaque pair P2P connecté
+        const peerLat = (Math.random() - 0.5) * 110;
+        const peerLon = (Math.random() - 0.5) * 320;
+        add3DMarker(peerLat, peerLon, 0xd946ef, true);
+        triggerRadarWave();
     });
 
     conn.on('data', (data) => {
@@ -264,11 +434,12 @@ navItems.forEach(item => {
         if (tab === 'globe') {
             controlPanel.classList.remove('hidden');
             meshPanel.classList.add('hidden');
-            radarConsole.innerHTML = `<span style="color: var(--primary);">> Vue Globe 3D active. Rotation synchrone des flux planétaires.</span>`;
+            radarConsole.innerHTML = `<span style="color: var(--primary);">> Vue Globe 3D active. Fais glisser le doigt sur le globe pour l'orienter.</span>`;
         } else if (tab === 'radar') {
             controlPanel.classList.remove('hidden');
             meshPanel.classList.add('hidden');
-            radarConsole.innerHTML = `<span style="color: var(--primary);">> Mode Radar Actif : Prêt pour le balayage des signaux environnants (GPS + BLE).</span>`;
+            triggerRadarWave();
+            radarConsole.innerHTML = `<span style="color: var(--primary);">> Mode Radar Actif : Balayage des signaux environnants (GPS + BLE) et marqueurs 3D.</span>`;
         } else if (tab === 'mesh') {
             controlPanel.classList.add('hidden');
             meshPanel.classList.remove('hidden');
