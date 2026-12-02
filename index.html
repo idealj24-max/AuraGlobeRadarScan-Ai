@@ -7,62 +7,79 @@
     <title>AuraGlobeRadarScan-Ai</title>
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="style.css">
-    <!-- Three.js pour le Globe 3D -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <!-- PeerJS pour le Chat P2P décentralisé WebRTC -->
+    <!-- MapLibre GL JS pour le vrai Globe 3D Satellite & Carte Mondiale Interactive -->
+    <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <!-- PeerJS pour le réseau Mesh P2P décentralisé -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
-    <!-- Flux caméra AR en arrière-plan (Masqué par défaut) -->
+    <!-- Flux Caméra AR -->
     <video id="ar-camera-feed" autoplay playsinline muted></video>
 
     <div id="app-container">
         <header>
             <div class="logo">AuraGlobe<span>RadarScan-Ai</span></div>
             <div class="header-actions">
-                <button id="ar-toggle-btn" class="mini-btn ar-btn" title="Activer la Caméra AR">📷 AR</button>
-                <div class="status-badge" id="p2p-status"><span class="pulse-dot"></span> P2P Init...</div>
+                <button id="api-key-btn" class="mini-btn" title="Configurer Clé API Gemini">🔑 API</button>
+                <button id="ar-toggle-btn" class="mini-btn ar-btn" title="Mode Caméra AR">📷 AR</button>
+                <div class="status-badge" id="p2p-status"><span class="pulse-dot"></span> P2P</div>
             </div>
         </header>
 
-        <!-- Vue Principale : Globe 3D -->
+        <!-- Vue Principale : Globe 3D & Carte Satellite Réelle -->
         <main id="globe-view">
-            <div id="canvas-container"></div>
+            <div id="map"></div>
             
+            <!-- Onde Radar visuelle superposée lors du scan -->
+            <div id="radar-sweep-overlay" class="hidden"></div>
+
+            <!-- Statistiques en temps réel -->
             <div class="overlay-card top-stats">
                 <div class="stat-item">
-                    <span class="stat-label">Nœuds actifs</span>
-                    <span class="stat-value" id="node-count">1,428</span>
+                    <span class="stat-label">Nœuds Mesh</span>
+                    <span class="stat-value" id="node-count">1,438</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-label">Rayon Radar</span>
-                    <span class="stat-value">500 m</span>
+                    <span class="stat-label">Signaux IoT/BLE</span>
+                    <span class="stat-value" id="signal-count">--</span>
                 </div>
+                <div class="stat-item">
+                    <span class="stat-label">Chiffrement</span>
+                    <span class="stat-value" style="font-size:0.85rem;">SHA-256</span>
+                </div>
+            </div>
+
+            <!-- Boutons flottants type Google Earth (Ma position, Vue 3D/Globe, Zoom) -->
+            <div class="map-controls-floating">
+                <button id="locate-me-btn" class="float-btn" title="Ma position GPS">📍</button>
+                <button id="toggle-globe-btn" class="float-btn" title="Basculer Globe 3D / Vue Rue">🌐</button>
+                <button id="pitch-3d-btn" class="float-btn" title="Inclinaison 3D">📐</button>
             </div>
         </main>
 
-        <!-- Panneau de Contrôle Radar & IA (Vue Globe & Radar) -->
+        <!-- Panneau de Contrôle Radar & Superintelligence -->
         <section id="control-panel">
             <div class="panel-header">
-                <h2>Scanner Environnemental AI</h2>
+                <h2>Radar Environnemental AI</h2>
                 <button id="scan-btn" class="cyber-btn">Activer le Scan</button>
             </div>
 
             <div class="radar-console" id="radar-console">
-                <p class="console-placeholder">Appuyez sur "Activer le Scan" pour analyser les flux et signaux locaux via gemini-3.6-flash...</p>
+                <p class="console-placeholder">Zoome librement sur la Terre ou clique sur "Activer le Scan" pour cartographier les signaux locaux...</p>
             </div>
 
             <div class="ai-assistant-box">
-                <div class="ai-title">🤖 Assistant Superintelligent (gemini-3.6-flash)</div>
-                <div id="ai-response" class="ai-text">En attente d'activation du radar...</div>
+                <div class="ai-title">🤖 Superintelligence (gemini-3.6-flash)</div>
+                <div id="ai-response" class="ai-text">Prêt. Déplace la carte n'importe où dans le monde ou lance un diagnostic radar.</div>
             </div>
         </section>
 
-        <!-- Panneau Chat P2P Décentralisé (Vue Mesh P2P) -->
+        <!-- Panneau Chat P2P Décentralisé -->
         <section id="mesh-panel" class="hidden">
             <div class="mesh-header">
                 <div class="my-id-box">
-                    <span class="id-label">Mon ID Nœud :</span>
+                    <span class="id-label">ID Nœud :</span>
                     <strong id="my-peer-id">Génération...</strong>
                     <div class="id-btns">
                         <button id="copy-id-btn" class="mini-btn">Copier</button>
@@ -76,19 +93,19 @@
             </div>
 
             <div class="chat-messages" id="chat-messages">
-                <div class="sys-msg">Canal P2P décentralisé prêt. Partage ton lien ou entre l'ID d'un appareil détecté.</div>
+                <div class="sys-msg">Réseau maillé P2P décentralisé actif. Aucun serveur central requis.</div>
             </div>
 
             <div class="chat-input-bar">
-                <input type="text" id="chat-input" placeholder="Message direct P2P...">
+                <input type="text" id="chat-input" placeholder="Message chiffré P2P...">
                 <button id="send-msg-btn" class="cyber-btn small">Envoyer</button>
             </div>
         </section>
 
         <!-- Barre de navigation mobile -->
         <nav class="bottom-nav">
-            <button class="nav-item active" data-tab="globe">🌍 Globe</button>
-            <button class="nav-item" data-tab="radar">📡 Radar</button>
+            <button class="nav-item active" data-tab="globe">🌍 Terre 3D</button>
+            <button class="nav-item" data-tab="radar">📡 Radar Signaux</button>
             <button class="nav-item" data-tab="mesh">🔗 Mesh P2P</button>
         </nav>
     </div>
