@@ -2,7 +2,7 @@
 const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
 
-// --- INITIALISATION DU GLOBE 3D & MARQUEURS (Three.js) ---
+// --- INITIALISATION DU GLOBE 3D SATELLITE REEL (Three.js) ---
 const container = document.getElementById('canvas-container');
 
 const scene = new THREE.Scene();
@@ -17,34 +17,46 @@ container.appendChild(renderer.domElement);
 const globeGroup = new THREE.Group();
 scene.add(globeGroup);
 
-const geometry = new THREE.SphereGeometry(1, 36, 36);
-const material = new THREE.MeshBasicMaterial({
-    color: 0x051025,
-    wireframe: true,
-    transparent: true,
-    opacity: 0.38
+// Chargement de la texture satellite réelle de la Terre en HD
+const textureLoader = new THREE.TextureLoader();
+// Utilisation d'une texture satellite publique haute définition pour un rendu réel style Google Earth
+const earthTexture = textureLoader.load('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg');
+const earthBumpTexture = textureLoader.load('https://threejs.org/examples/textures/planets/earth_normal_2048.jpg');
+const earthSpecularTexture = textureLoader.load('https://threejs.org/examples/textures/planets/earth_specular_2048.jpg');
+
+const geometry = new THREE.SphereGeometry(1, 64, 64);
+const material = new THREE.MeshPhongMaterial({
+    map: earthTexture,
+    bumpMap: earthBumpTexture,
+    bumpScale: 0.05,
+    specularMap: earthSpecularTexture,
+    specular: new THREE.Color('grey'),
+    shininess: 15
 });
+
 const globe = new THREE.Mesh(geometry, material);
 globeGroup.add(globe);
 
-const coreGeometry = new THREE.SphereGeometry(0.98, 32, 32);
-const coreMaterial = new THREE.MeshBasicMaterial({
-    color: 0x030612,
-    transparent: true,
-    opacity: 0.92
-});
-const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
-globeGroup.add(coreMesh);
+// Éclairage directionnel simulant le Soleil pour donner du relief réaliste
+const sunLight = new THREE.DirectionalLight(0xffffff, 1.4);
+sunLight.position.set(5, 3, 5);
+scene.add(sunLight);
 
-const atmosGeometry = new THREE.SphereGeometry(1.05, 32, 32);
+const ambientLight = new THREE.AmbientLight(0x333355, 0.8);
+scene.add(ambientLight);
+
+// Atmosphère lumineuse bleutée autour du globe réel
+const atmosGeometry = new THREE.SphereGeometry(1.03, 64, 64);
 const atmosMaterial = new THREE.MeshBasicMaterial({
     color: 0x00f3ff,
     transparent: true,
-    opacity: 0.06
+    opacity: 0.12,
+    blending: THREE.AdditiveBlending
 });
 const atmosphere = new THREE.Mesh(atmosGeometry, atmosMaterial);
 scene.add(atmosphere);
 
+// Anneau d'onde radar 3D
 const radarRingGeo = new THREE.RingGeometry(1.08, 1.11, 64);
 const radarRingMat = new THREE.MeshBasicMaterial({
     color: 0x00f3ff,
@@ -71,17 +83,17 @@ function latLonToVector3(lat, lon, radius = 1.015) {
 
 function add3DMarker(lat, lon, colorHex = 0x00f3ff, isP2P = false) {
     const pos = latLonToVector3(lat, lon, 1.015);
-    const dotGeo = new THREE.SphereGeometry(isP2P ? 0.026 : 0.018, 12, 12);
+    const dotGeo = new THREE.SphereGeometry(isP2P ? 0.028 : 0.02, 16, 16);
     const dotMat = new THREE.MeshBasicMaterial({ color: colorHex });
     const dot = new THREE.Mesh(dotGeo, dotMat);
     dot.position.copy(pos);
 
-    const haloGeo = new THREE.RingGeometry(0.022, 0.045, 24);
+    const haloGeo = new THREE.RingGeometry(0.024, 0.05, 24);
     const haloMat = new THREE.MeshBasicMaterial({
         color: colorHex,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.85
+        opacity: 0.9
     });
     const halo = new THREE.Mesh(haloGeo, haloMat);
     halo.position.copy(pos);
@@ -99,11 +111,12 @@ function add3DMarker(lat, lon, colorHex = 0x00f3ff, isP2P = false) {
     }
 }
 
+// Coordonnées initiales (Nouakchott, Paris, Tokyo, New York)
 const initialGlobalCoords = [
-    [18.0735, -15.9582], // Nouakchott
-    [48.8566, 2.3522],   // Paris
-    [35.6762, 139.6503], // Tokyo
-    [40.7128, -74.0060]  // New York
+    [18.0735, -15.9582], 
+    [48.8566, 2.3522],   
+    [35.6762, 139.6503], 
+    [40.7128, -74.0060]  
 ];
 initialGlobalCoords.forEach(c => add3DMarker(c[0], c[1], 0x00f3ff, false));
 
@@ -141,14 +154,14 @@ function animate() {
     const elapsed = clock.getElapsedTime();
 
     if (!isDragging) {
-        globeGroup.rotation.y += 0.0025;
+        globeGroup.rotation.y += 0.002;
     }
-    atmosphere.rotation.y += 0.0015;
+    atmosphere.rotation.y += 0.0025;
 
     activeMarkers.forEach((m) => {
         const pulse = 1 + 0.5 * Math.sin(elapsed * 4 + m.phase);
         m.halo.scale.set(pulse, pulse, 1);
-        m.halo.material.opacity = 0.85 - (pulse - 1) * 1.2;
+        m.halo.material.opacity = 0.9 - (pulse - 1) * 1.2;
     });
 
     if (radarWaveActive) {
@@ -172,7 +185,7 @@ window.addEventListener('resize', () => {
 });
 
 
-// --- MODE CAMERA AR (REALITE AUGMENTEE) ---
+// --- MODE CAMERA AR ---
 const arToggleBtn = document.getElementById('ar-toggle-btn');
 const arCameraFeed = document.getElementById('ar-camera-feed');
 let arStream = null;
@@ -184,11 +197,11 @@ arToggleBtn.addEventListener('click', async () => {
             arCameraFeed.srcObject = arStream;
             arCameraFeed.style.display = 'block';
             document.body.classList.add('ar-active');
-            renderer.setClearColor(0x000000, 0); // Rend le fond Three.js transparent
+            renderer.setClearColor(0x000000, 0);
             arToggleBtn.style.color = '#00f3ff';
             arToggleBtn.style.borderColor = 'var(--primary)';
         } catch (err) {
-            alert("Impossible d'accéder à la caméra pour le mode AR.");
+            alert("Caméra inaccessible.");
         }
     } else {
         arStream.getTracks().forEach(track => track.stop());
@@ -211,10 +224,8 @@ const nodeCountEl = document.getElementById('node-count');
 function getApiKey() {
     let key = localStorage.getItem(API_KEY_STORAGE_KEY);
     if (!key) {
-        key = prompt("Entrez votre clé API Gemini pour activer la superintelligence AuraGlobeRadarScan-Ai :");
-        if (key) {
-            localStorage.setItem(API_KEY_STORAGE_KEY, key.trim());
-        }
+        key = prompt("Entrez votre clé API Gemini pour activer la superintelligence :");
+        if (key) localStorage.setItem(API_KEY_STORAGE_KEY, key.trim());
     }
     return key;
 }
@@ -242,14 +253,14 @@ async function askGeminiSuperintelligence(promptText) {
 
 scanBtn.addEventListener('click', async () => {
     scanBtn.disabled = true;
-    scanBtn.textContent = "Balayage en cours...";
+    scanBtn.textContent = "Balayage satellite...";
     triggerRadarWave();
-    radarConsole.innerHTML = `<span style="color: var(--primary);">> Balayage satellite et géospatial...</span>`;
+    radarConsole.innerHTML = `<span style="color: var(--primary);">> Imagerie satellite haute résolution active...</span>`;
     aiResponse.textContent = "Analyse superintelligente...";
 
     let lat = 18.0735 + (Math.random() - 0.5) * 20;
     let lon = -15.9582 + (Math.random() - 0.5) * 20;
-    let geoInfo = "GPS : Estimation active";
+    let geoInfo = "GPS : Synchronisé";
 
     if (navigator.geolocation) {
         try {
@@ -261,12 +272,12 @@ scanBtn.addEventListener('click', async () => {
     }
 
     add3DMarker(lat, lon, 0x00f3ff, false);
-    const activeNodes = 1428 + Math.floor(Math.random() * 40);
+    const activeNodes = 1432 + Math.floor(Math.random() * 30);
     nodeCountEl.textContent = activeNodes.toLocaleString();
 
-    radarConsole.innerHTML = `> ${geoInfo}<br>> Balises locales détectées.<br>> Marqueurs 3D synchronisés.`;
+    radarConsole.innerHTML = `> ${geoInfo}<br>> Rendu photoréaliste de la Terre synchronisé.<br>> Nœuds actifs : ${activeNodes}`;
 
-    const prompt = `Agis en tant que superintelligence pour l'application "AuraGlobeRadarScan-Ai". Position: ${geoInfo}, Nœuds: ${activeNodes}. Analyse cette situation brièvement en français (2 phrases).`;
+    const prompt = `Agis en tant que superintelligence pour "AuraGlobeRadarScan-Ai". Position: ${geoInfo}, Nœuds: ${activeNodes}. Analyse cette position géographique en français (2 phrases).`;
     aiResponse.textContent = await askGeminiSuperintelligence(prompt);
 
     scanBtn.disabled = false;
@@ -274,7 +285,7 @@ scanBtn.addEventListener('click', async () => {
 });
 
 
-// --- CHAT P2P & PARTAGE AUTOMATIQUE ---
+// --- CHAT P2P & PARTAGE ---
 const myPeerIdEl = document.getElementById('my-peer-id');
 const copyIdBtn = document.getElementById('copy-id-btn');
 const shareLinkBtn = document.getElementById('share-link-btn');
@@ -325,7 +336,6 @@ peer.on('open', (id) => {
     myPeerIdEl.textContent = id;
     p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> P2P Live`;
 
-    // Auto-connexion si l'URL contient un paramètre ?peer=...
     const urlParams = new URLSearchParams(window.location.search);
     const targetParam = urlParams.get('peer');
     if (targetParam && targetParam !== id) {
@@ -359,7 +369,6 @@ shareLinkBtn.addEventListener('click', () => {
 connectPeerBtn.addEventListener('click', () => {
     let val = targetPeerInput.value.trim().toUpperCase();
     if (!val) return;
-    // Si l'utilisateur colle un lien complet, on extrait l'ID
     if (val.includes('PEER=')) {
         const urlParams = new URLSearchParams(val.split('?')[1]);
         val = urlParams.get('peer') || val;
@@ -388,6 +397,7 @@ const controlPanel = document.getElementById('control-panel');
 const meshPanel = document.getElementById('mesh-panel');
 
 navItems.forEach(item => {
+    item.readyState = 'interactive';
     item.addEventListener('click', () => {
         navItems.forEach(nav => nav.classList.remove('active'));
         item.classList.add('active');
