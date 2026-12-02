@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#05050a">
+    <title>AuraGlobeRadarScan-Ai</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="app-container">
+        <header>
+            <div class="logo">AuraGlobe<span>RadarScan-Ai</span></div>
+            <div class="status-badge"><span class="pulse-dot"></span> P2P Live</div>
+        </header>
+
+        <main id="globe-view">
+            <div id="canvas-container"></div>
+            
+            <div class="overlay-card top-stats">
+                <div class="stat-item">
+                    <span class="stat-label">Nœuds actifs</span>
+                    <span class="stat-value" id="node-count">1,428</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Rayon Radar</span>
+                    <span class="stat-value">500 m</span>
+                </div>
+            </div>
+        </main>
+
+        <section id="control-panel">
+            <div class="panel-header">
+                <h2>Scanner Environnemental AI</h2>
+                <button id="scan-btn" class="cyber-btn">Activer le Scan</button>
+            </div>
+
+            <div class="radar-console" id="radar-console">
+                <p class="console-placeholder">Appuyez sur "Activer le Scan" pour analyser les flux et signaux locaux via gemini-3.6-flash...</p>
+            </div>
+
+            <div class="ai-assistant-box">
+                <div class="ai-title">🤖 Assistant Superintelligent (gemini-3.6-flash)</div>
+                <div id="ai-response" class="ai-text">En attente d'activation du radar...</div>
+            </div>
+        </section>
+
+        <nav class="bottom-nav">
+            <button class="nav-item active" data-tab="globe">🌍 Globe</button>
+            <button class="nav-item" data-tab="radar">📡 Radar</button>
+            <button class="nav-item" data-tab="mesh">🔗 Mesh P2P</button>
+        </nav>
+    </div>
+
+    <script src="app.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js');
+        }
+    </script>
+</body>
+</html>
