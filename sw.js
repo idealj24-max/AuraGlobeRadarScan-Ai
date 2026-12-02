@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auraglobe-v1';
+const CACHE_NAME = 'auraglobe-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
+  self.skipWaiting();
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
   );
