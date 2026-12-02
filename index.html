@@ -7,15 +7,19 @@
     <title>AuraGlobeRadarScan-Ai</title>
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="style.css">
+    <!-- Three.js pour le Globe 3D -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- PeerJS pour le Chat P2P décentralisé WebRTC -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
     <div id="app-container">
         <header>
             <div class="logo">AuraGlobe<span>RadarScan-Ai</span></div>
-            <div class="status-badge"><span class="pulse-dot"></span> P2P Live</div>
+            <div class="status-badge" id="p2p-status"><span class="pulse-dot"></span> P2P Init...</div>
         </header>
 
+        <!-- Vue Principale : Globe 3D -->
         <main id="globe-view">
             <div id="canvas-container"></div>
             
@@ -31,6 +35,7 @@
             </div>
         </main>
 
+        <!-- Panneau de Contrôle Radar & IA (Vue Globe & Radar) -->
         <section id="control-panel">
             <div class="panel-header">
                 <h2>Scanner Environnemental AI</h2>
@@ -47,6 +52,31 @@
             </div>
         </section>
 
+        <!-- Panneau Chat P2P Décentralisé (Vue Mesh P2P) -->
+        <section id="mesh-panel" class="hidden">
+            <div class="mesh-header">
+                <div class="my-id-box">
+                    <span class="id-label">Mon ID Nœud :</span>
+                    <strong id="my-peer-id">Génération...</strong>
+                    <button id="copy-id-btn" class="mini-btn">Copier</button>
+                </div>
+                <div class="connect-box">
+                    <input type="text" id="target-peer-id" placeholder="ID du nœud voisin...">
+                    <button id="connect-peer-btn" class="cyber-btn small">Relier</button>
+                </div>
+            </div>
+
+            <div class="chat-messages" id="chat-messages">
+                <div class="sys-msg">Canal P2P décentralisé prêt. Partage ton ID ou entre celui d'un appareil détecté sur le radar.</div>
+            </div>
+
+            <div class="chat-input-bar">
+                <input type="text" id="chat-input" placeholder="Message direct P2P...">
+                <button id="send-msg-btn" class="cyber-btn small">Envoyer</button>
+            </div>
+        </section>
+
+        <!-- Barre de navigation mobile -->
         <nav class="bottom-nav">
             <button class="nav-item active" data-tab="globe">🌍 Globe</button>
             <button class="nav-item" data-tab="radar">📡 Radar</button>
