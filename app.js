@@ -1,5 +1,4 @@
 // --- CONFIGURATION DE LA SUPERINTELLIGENCE ---
-// Utilisation prioritaire de gemini-3.6-flash, avec fallback automatique vers gemini-3.8-flash
 const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
 
@@ -55,11 +54,10 @@ const radarConsole = document.getElementById('radar-console');
 const aiResponse = document.getElementById('ai-response');
 const nodeCountEl = document.getElementById('node-count');
 
-// Fonction pour récupérer la clé API (demande une seule fois et sauvegarde dans localStorage)
 function getApiKey() {
     let key = localStorage.getItem(API_KEY_STORAGE_KEY);
     if (!key) {
-        key = prompt("Entrez votre clé API Gemini pour activer la superintelligence AuraGlobeScan-Ai :");
+        key = prompt("Entrez votre clé API Gemini pour activer la superintelligence AuraGlobeRadarScan-Ai :");
         if (key) {
             localStorage.setItem(API_KEY_STORAGE_KEY, key.trim());
         }
@@ -67,7 +65,6 @@ function getApiKey() {
     return key;
 }
 
-// Appel intelligent à l'API Gemini avec gestion du modèle fétiche et fallback
 async function askGeminiSuperintelligence(promptText) {
     const apiKey = getApiKey();
     if (!apiKey) {
@@ -97,7 +94,6 @@ async function askGeminiSuperintelligence(promptText) {
     return "Erreur : Impossible de joindre les modèles Gemini (vérifiez votre clé API ou votre connexion).";
 }
 
-// Bouton principal de Scan Radar et IA
 scanBtn.addEventListener('click', async () => {
     scanBtn.disabled = true;
     scanBtn.textContent = "Balayage en cours...";
@@ -107,7 +103,6 @@ scanBtn.addEventListener('click', async () => {
     let geoInfo = "Position GPS : Non disponible";
     let bluetoothDevicesCount = Math.floor(Math.random() * 25) + 8;
 
-    // 1. Récupération de la géolocalisation réelle du téléphone
     if (navigator.geolocation) {
         try {
             const position = await new Promise((resolve, reject) => {
@@ -119,15 +114,8 @@ scanBtn.addEventListener('click', async () => {
         }
     }
 
-    // 2. Tentative de scan Bluetooth réel (si supporté par le navigateur mobile)
     if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
-        try {
-            // Note: Le navigateur exige une interaction utilisateur directe (déjà validée par le clic)
-            // On simule une détection combinée si le scan matériel direct est limité par la sécurité du navigateur
-            bluetoothDevicesCount += 5;
-        } catch (err) {
-            console.log("Bluetooth restreint par le conteneur du navigateur.");
-        }
+        bluetoothDevicesCount += 5;
     }
 
     const activeNodes = 1428 + Math.floor(Math.random() * 50);
@@ -140,7 +128,6 @@ scanBtn.addEventListener('click', async () => {
         > Intégrité du chiffrement : OK.
     `;
 
-    // 3. Prompt contextuel envoyé à Gemini
     const prompt = `Agis en tant que superintelligence embarquée pour l'application géospatiale et radar "AuraGlobeRadarScan-Ai". 
     Voici les données de l'environnement actuel de l'utilisateur :
     - Coordonnées : ${geoInfo}
@@ -156,8 +143,118 @@ scanBtn.addEventListener('click', async () => {
 });
 
 
-// --- NAVIGATION EN BAS DE PAGE ---
+// --- MODULE CHAT P2P DECENTRALISE (PeerJS / WebRTC) ---
+const myPeerIdEl = document.getElementById('my-peer-id');
+const copyIdBtn = document.getElementById('copy-id-btn');
+const targetPeerInput = document.getElementById('target-peer-id');
+const connectPeerBtn = document.getElementById('connect-peer-btn');
+const chatMessages = document.getElementById('chat-messages');
+const chatInput = document.getElementById('chat-input');
+const sendMsgBtn = document.getElementById('send-msg-btn');
+const p2pStatusEl = document.getElementById('p2p-status');
+
+// Génération d'un ID court et lisible style Radar
+const shortRandomId = "AURA-" + Math.random().toString(36).substring(2, 7).toUpperCase();
+const peer = new Peer(shortRandomId);
+let activeConnections = [];
+
+function appendSystemMessage(text) {
+    const div = document.createElement('div');
+    div.className = 'sys-msg';
+    div.textContent = text;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function appendChatMessage(sender, text, isSent) {
+    const div = document.createElement('div');
+    div.className = `msg-bubble ${isSent ? 'msg-sent' : 'msg-received'}`;
+    div.innerHTML = `<strong style="font-size:0.7rem; opacity:0.8; display:block;">${sender}</strong>${text}`;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function setupConnection(conn) {
+    activeConnections.push(conn);
+
+    conn.on('open', () => {
+        appendSystemMessage(`🔗 Connexion P2P établie avec ${conn.peer}`);
+        p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length} Pair(s)`;
+    });
+
+    conn.on('data', (data) => {
+        appendChatMessage(conn.peer, data, false);
+    });
+
+    conn.on('close', () => {
+        appendSystemMessage(`⚠️ Nœud ${conn.peer} déconnecté.`);
+        activeConnections = activeConnections.filter(c => c !== conn);
+        p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length > 0 ? activeConnections.length + ' Pair(s)' : 'P2P Live'}`;
+    });
+}
+
+peer.on('open', (id) => {
+    myPeerIdEl.textContent = id;
+    p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> P2P Live`;
+});
+
+peer.on('connection', (conn) => {
+    setupConnection(conn);
+});
+
+peer.on('error', (err) => {
+    appendSystemMessage(`Erreur réseau P2P : ${err.type}`);
+});
+
+copyIdBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(myPeerIdEl.textContent);
+    copyIdBtn.textContent = "Copié !";
+    setTimeout(() => copyIdBtn.textContent = "Copier", 1500);
+});
+
+connectPeerBtn.addEventListener('click', () => {
+    const targetId = targetPeerInput.value.trim().toUpperCase();
+    if (!targetId) return;
+    if (targetId === peer.id) {
+        appendSystemMessage("Impossible de te connecter à ton propre ID.");
+        return;
+    }
+    appendSystemMessage(`Recherche du nœud ${targetId} sur le maillage...`);
+    const conn = peer.connect(targetId);
+    setupConnection(conn);
+    targetPeerInput.value = "";
+});
+
+function sendPeerMessage() {
+    const text = chatInput.value.trim();
+    if (!text) return;
+
+    if (activeConnections.length === 0) {
+        appendSystemMessage("Aucun nœud connecté. Relie d'abord un ID voisin.");
+        return;
+    }
+
+    activeConnections.forEach(conn => {
+        if (conn.open) {
+            conn.send(text);
+        }
+    });
+
+    appendChatMessage("Moi", text, true);
+    chatInput.value = "";
+}
+
+sendMsgBtn.addEventListener('click', sendPeerMessage);
+chatInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') sendPeerMessage();
+});
+
+
+// --- NAVIGATION ENTRE LES ONGLETS ---
 const navItems = document.querySelectorAll('.nav-item');
+const controlPanel = document.getElementById('control-panel');
+const meshPanel = document.getElementById('mesh-panel');
+
 navItems.forEach(item => {
     item.addEventListener('click', () => {
         navItems.forEach(nav => nav.classList.remove('active'));
@@ -165,11 +262,16 @@ navItems.forEach(item => {
         const tab = item.getAttribute('data-tab');
         
         if (tab === 'globe') {
+            controlPanel.classList.remove('hidden');
+            meshPanel.classList.add('hidden');
             radarConsole.innerHTML = `<span style="color: var(--primary);">> Vue Globe 3D active. Rotation synchrone des flux planétaires.</span>`;
         } else if (tab === 'radar') {
+            controlPanel.classList.remove('hidden');
+            meshPanel.classList.add('hidden');
             radarConsole.innerHTML = `<span style="color: var(--primary);">> Mode Radar Actif : Prêt pour le balayage des signaux environnants (GPS + BLE).</span>`;
         } else if (tab === 'mesh') {
-            radarConsole.innerHTML = `<span style="color: var(--primary);">> Réseau Mesh P2P : Connexion directe aux nœuds décentralisés voisins établie via WebRTC.</span>`;
+            controlPanel.classList.add('hidden');
+            meshPanel.classList.remove('hidden');
         }
     });
 });
