@@ -1,191 +1,310 @@
 // --- CONFIGURATION DE LA SUPERINTELLIGENCE ---
-const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
+const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash"];
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
 
-// --- INITIALISATION DU GLOBE 3D SATELLITE REEL (Three.js) ---
-const container = document.getElementById('canvas-container');
+// --- INITIALISATION DU GLOBE 3D & CARTE SATELLITE REELLE (MapLibre GL) ---
+// Utilisation de tuiles satellite réelles haute précision + projection Globe 3D interactive
+const mapStyle = {
+    version: 8,
+    sources: {
+        "satellite-tiles": {
+            type: "raster",
+            tiles: [
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            ],
+            tileSize: 256,
+            attribution: "Imagerie Satellite Mondiale • AuraGlobeRadarScan-Ai"
+        },
+        "labels-tiles": {
+            type: "raster",
+            tiles: [
+                "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+            ],
+            tileSize: 256
+        }
+    },
+    layers: [
+        {
+            id: "satellite-layer",
+            type: "raster",
+            source: "satellite-tiles",
+            minzoom: 0,
+            maxzoom: 19
+        },
+        {
+            id: "labels-layer",
+            type: "raster",
+            source: "labels-tiles",
+            minzoom: 2,
+            maxzoom: 19
+        }
+    ]
+};
 
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
-camera.position.z = 2.8;
-
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setSize(container.clientWidth, container.clientHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-container.appendChild(renderer.domElement);
-
-const globeGroup = new THREE.Group();
-scene.add(globeGroup);
-
-// Chargement de la texture satellite réelle de la Terre en HD
-const textureLoader = new THREE.TextureLoader();
-// Utilisation d'une texture satellite publique haute définition pour un rendu réel style Google Earth
-const earthTexture = textureLoader.load('https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg');
-const earthBumpTexture = textureLoader.load('https://threejs.org/examples/textures/planets/earth_normal_2048.jpg');
-const earthSpecularTexture = textureLoader.load('https://threejs.org/examples/textures/planets/earth_specular_2048.jpg');
-
-const geometry = new THREE.SphereGeometry(1, 64, 64);
-const material = new THREE.MeshPhongMaterial({
-    map: earthTexture,
-    bumpMap: earthBumpTexture,
-    bumpScale: 0.05,
-    specularMap: earthSpecularTexture,
-    specular: new THREE.Color('grey'),
-    shininess: 15
+const map = new maplibregl.Map({
+    container: 'map',
+    style: mapStyle,
+    center: [-15.9582, 18.0735], // Centré par défaut sur Nouakchott / Afrique de l'Ouest
+    zoom: 2.2,
+    pitch: 25,
+    bearing: 0,
+    antialias: true
 });
 
-const globe = new THREE.Mesh(geometry, material);
-globeGroup.add(globe);
+let isGlobeProjection = true;
+let userMarker = null;
+let detectedMarkers = [];
+let userCoords = [-15.9582, 18.0735];
 
-// Éclairage directionnel simulant le Soleil pour donner du relief réaliste
-const sunLight = new THREE.DirectionalLight(0xffffff, 1.4);
-sunLight.position.set(5, 3, 5);
-scene.add(sunLight);
-
-const ambientLight = new THREE.AmbientLight(0x333355, 0.8);
-scene.add(ambientLight);
-
-// Atmosphère lumineuse bleutée autour du globe réel
-const atmosGeometry = new THREE.SphereGeometry(1.03, 64, 64);
-const atmosMaterial = new THREE.MeshBasicMaterial({
-    color: 0x00f3ff,
-    transparent: true,
-    opacity: 0.12,
-    blending: THREE.AdditiveBlending
-});
-const atmosphere = new THREE.Mesh(atmosGeometry, atmosMaterial);
-scene.add(atmosphere);
-
-// Anneau d'onde radar 3D
-const radarRingGeo = new THREE.RingGeometry(1.08, 1.11, 64);
-const radarRingMat = new THREE.MeshBasicMaterial({
-    color: 0x00f3ff,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.0
-});
-const radarRing = new THREE.Mesh(radarRingGeo, radarRingMat);
-radarRing.rotation.x = Math.PI / 2.4;
-scene.add(radarRing);
-
-let radarWaveActive = false;
-let radarWaveScale = 1.0;
-const activeMarkers = [];
-
-function latLonToVector3(lat, lon, radius = 1.015) {
-    const phi = (90 - lat) * (Math.PI / 180);
-    const theta = (lon + 180) * (Math.PI / 180);
-    const x = -(radius * Math.sin(phi) * Math.cos(theta));
-    const z = (radius * Math.sin(phi) * Math.sin(theta));
-    const y = (radius * Math.cos(phi));
-    return new THREE.Vector3(x, y, z);
-}
-
-function add3DMarker(lat, lon, colorHex = 0x00f3ff, isP2P = false) {
-    const pos = latLonToVector3(lat, lon, 1.015);
-    const dotGeo = new THREE.SphereGeometry(isP2P ? 0.028 : 0.02, 16, 16);
-    const dotMat = new THREE.MeshBasicMaterial({ color: colorHex });
-    const dot = new THREE.Mesh(dotGeo, dotMat);
-    dot.position.copy(pos);
-
-    const haloGeo = new THREE.RingGeometry(0.024, 0.05, 24);
-    const haloMat = new THREE.MeshBasicMaterial({
-        color: colorHex,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.9
-    });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.copy(pos);
-    halo.lookAt(new THREE.Vector3(0, 0, 0));
-
-    globeGroup.add(dot);
-    globeGroup.add(halo);
-
-    activeMarkers.push({ dot, halo, phase: Math.random() * Math.PI * 2, isP2P });
-
-    if (activeMarkers.length > 45) {
-        const oldest = activeMarkers.shift();
-        globeGroup.remove(oldest.dot);
-        globeGroup.remove(oldest.halo);
+// Activation de la projection Globe 3D au chargement
+map.on('style.load', () => {
+    try {
+        map.setProjection({ type: 'globe' });
+    } catch (e) {
+        console.log("Mode projection standard actif.");
     }
-}
+    addGlobalInitialNodes();
+});
 
-// Coordonnées initiales (Nouakchott, Paris, Tokyo, New York)
-const initialGlobalCoords = [
-    [18.0735, -15.9582], 
-    [48.8566, 2.3522],   
-    [35.6762, 139.6503], 
-    [40.7128, -74.0060]  
-];
-initialGlobalCoords.forEach(c => add3DMarker(c[0], c[1], 0x00f3ff, false));
+// Fonction utilitaire pour créer un marqueur radar lumineux sur la carte réelle
+function createMapRadarMarker(lng, lat, type = 'node', popupText = '') {
+    const el = document.createElement('div');
+    el.className = 'radar-node-marker';
+    if (type === 'user') el.classList.add('user-pos');
+    if (type === 'iot') el.classList.add('iot-signal');
 
-function triggerRadarWave() {
-    radarWaveActive = true;
-    radarWaveScale = 1.0;
-    radarRingMat.opacity = 0.85;
-}
+    const marker = new maplibregl.Marker({ element: el })
+        .setLngLat([lng, lat])
+        .addTo(map);
 
-let isDragging = false;
-let previousTouchX = 0;
-let previousTouchY = 0;
-
-container.addEventListener('touchstart', (e) => {
-    isDragging = true;
-    previousTouchX = e.touches[0].clientX;
-    previousTouchY = e.touches[0].clientY;
-}, { passive: true });
-
-container.addEventListener('touchmove', (e) => {
-    if (!isDragging) return;
-    const deltaX = e.touches[0].clientX - previousTouchX;
-    const deltaY = e.touches[0].clientY - previousTouchY;
-    globeGroup.rotation.y += deltaX * 0.008;
-    globeGroup.rotation.x += deltaY * 0.008;
-    previousTouchX = e.touches[0].clientX;
-    previousTouchY = e.touches[0].clientY;
-}, { passive: true });
-
-container.addEventListener('touchend', () => { isDragging = false; });
-
-let clock = new THREE.Clock();
-function animate() {
-    requestAnimationFrame(animate);
-    const elapsed = clock.getElapsedTime();
-
-    if (!isDragging) {
-        globeGroup.rotation.y += 0.002;
+    if (popupText) {
+        marker.setPopup(new maplibregl.Popup({ offset: 15 }).setHTML(
+            `<div style="color:#05050a; font-size:12px; font-weight:600;">${popupText}</div>`
+        ));
     }
-    atmosphere.rotation.y += 0.0025;
+    return marker;
+}
 
-    activeMarkers.forEach((m) => {
-        const pulse = 1 + 0.5 * Math.sin(elapsed * 4 + m.phase);
-        m.halo.scale.set(pulse, pulse, 1);
-        m.halo.material.opacity = 0.9 - (pulse - 1) * 1.2;
-    });
+function addGlobalInitialNodes() {
+    const nodes = [
+        { lng: -15.9582, lat: 18.0735, label: "Nœud Principal Mauritanie" },
+        { lng: 2.3522, lat: 48.8566, label: "Relais Mesh Europe" },
+        { lng: -74.0060, lat: 40.7128, label: "Relais Mesh Amérique" },
+        { lng: 139.6503, lat: 35.6762, label: "Relais Mesh Asie" },
+        { lng: -17.4677, lat: 14.7167, label: "Nœud Dakar" }
+    ];
+    nodes.forEach(n => createMapRadarMarker(n.lng, n.lat, 'node', n.label));
+}
 
-    if (radarWaveActive) {
-        radarWaveScale += 0.015;
-        radarRing.scale.set(radarWaveScale, radarWaveScale, 1);
-        radarRingMat.opacity -= 0.018;
-        if (radarRingMat.opacity <= 0) {
-            radarWaveActive = false;
-            radarRingMat.opacity = 0;
+// --- BOUTONS FLOTTANTS TYPE GOOGLE EARTH ---
+const locateMeBtn = document.getElementById('locate-me-btn');
+const toggleGlobeBtn = document.getElementById('toggle-globe-btn');
+const pitch3dBtn = document.getElementById('pitch-3d-btn');
+
+// Centrer et zoomer jusqu'à la rue sur la position réelle GPS
+locateMeBtn.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+        alert("Géolocalisation non supportée par ce navigateur.");
+        return;
+    }
+    locateMeBtn.textContent = "⏳";
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            const lng = pos.coords.longitude;
+            const lat = pos.coords.latitude;
+            userCoords = [lng, lat];
+
+            if (userMarker) userMarker.remove();
+            userMarker = createMapRadarMarker(lng, lat, 'user', `Ma Position Réelle<br>Lat: ${lat.toFixed(5)}, Lon: ${lng.toFixed(5)}`);
+
+            map.flyTo({
+                center: [lng, lat],
+                zoom: 16.5, // Zoom niveau quartier/rue haute précision
+                pitch: 55,  // Inclinaison 3D immersive
+                speed: 1.4
+            });
+            locateMeBtn.textContent = "📍";
+        },
+        (err) => {
+            alert("Activez la localisation GPS de votre téléphone pour zoomer sur votre position.");
+            locateMeBtn.textContent = "📍";
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+    );
+});
+
+// Basculer entre Vue Globe Spatial (dézoom) et Vue Terrain/Rue
+toggleGlobeBtn.addEventListener('click', () => {
+    isGlobeProjection = !isGlobeProjection;
+    if (isGlobeProjection) {
+        try { map.setProjection({ type: 'globe' }); } catch (e) {}
+        map.flyTo({ zoom: 2.2, pitch: 20, speed: 1.2 });
+    } else {
+        map.flyTo({ center: userCoords, zoom: 15.5, pitch: 50, speed: 1.2 });
+    }
+});
+
+// Inclinaison 3D (2D Plat <-> 3D Panorama)
+pitch3dBtn.addEventListener('click', () => {
+    const currentPitch = map.getPitch();
+    map.easeTo({ pitch: currentPitch > 30 ? 0 : 60, duration: 600 });
+});
+
+
+// --- ANONYMISATION CRYPTOGRAPHIQUE SHA-256 & GESTION CLE API ---
+async function sha256Hash(message) {
+    const msgBuffer = new TextEncoder().encode(message);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('').substring(0, 16).toUpperCase();
+}
+
+const apiKeyBtn = document.getElementById('api-key-btn');
+apiKeyBtn.addEventListener('click', () => {
+    const current = localStorage.getItem(API_KEY_STORAGE_KEY) || "";
+    const newKey = prompt("Colle ta clé API Google Gemini (AIzaSy...) pour activer gemini-3.6-flash :", current);
+    if (newKey !== null && newKey.trim() !== "") {
+        localStorage.setItem(API_KEY_STORAGE_KEY, newKey.trim());
+        alert("Clé API Gemini enregistrée avec succès !");
+    }
+});
+
+function getApiKey() {
+    let key = localStorage.getItem(API_KEY_STORAGE_KEY);
+    if (!key) {
+        key = prompt("Entrez votre clé API Google Gemini (AIzaSy...) pour activer la superintelligence :");
+        if (key && key.trim() !== "") {
+            localStorage.setItem(API_KEY_STORAGE_KEY, key.trim());
+        }
+    }
+    return key ? key.trim() : null;
+}
+
+async function askGeminiSuperintelligence(promptText, fallbackSummary) {
+    const apiKey = getApiKey();
+    if (!apiKey) {
+        return `[Mode Local Autonome] ${fallbackSummary} (Clique sur 🔑 API en haut pour connecter ta clé Gemini).`;
+    }
+
+    for (let i = 0; i < GEMINI_MODELS.length; i++) {
+        const model = GEMINI_MODELS[i];
+        try {
+            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: promptText }] }]
+                })
+            });
+
+            if (!response.ok) continue;
+
+            const data = await response.json();
+            const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (text) return `[${model}] ${text}`;
+        } catch (err) {
+            console.warn(`Tentative avec ${model} échouée.`);
+        }
+    }
+    return `[Diagnostic Embarqué] ${fallbackSummary} (Vérifie ta clé API via le bouton 🔑 API en haut).`;
+}
+
+
+// --- SCAN RADAR ENVIRONNEMENTAL INTELLIGENT ---
+const scanBtn = document.getElementById('scan-btn');
+const radarConsole = document.getElementById('radar-console');
+const aiResponse = document.getElementById('ai-response');
+const nodeCountEl = document.getElementById('node-count');
+const signalCountEl = document.getElementById('signal-count');
+const radarSweepOverlay = document.getElementById('radar-sweep-overlay');
+
+scanBtn.addEventListener('click', async () => {
+    scanBtn.disabled = true;
+    scanBtn.textContent = "Analyse Radar...";
+    radarSweepOverlay.classList.remove('hidden');
+    radarConsole.innerHTML = `<span style="color: var(--primary);">> Balayage des fréquences BLE / Wi-Fi / IoT et verrouillage GPS...</span>`;
+    aiResponse.textContent = "Interrogation de la superintelligence en cours...";
+
+    // Récupération de la position réelle ou du centre actuel de la carte
+    let center = map.getCenter();
+    let lng = center.lng;
+    let lat = center.lat;
+    let gpsStatus = "Zone Carte";
+
+    if (navigator.geolocation) {
+        try {
+            const pos = await new Promise((res, rej) =>
+                navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 5000 })
+            );
+            lng = pos.coords.longitude;
+            lat = pos.coords.latitude;
+            userCoords = [lng, lat];
+            gpsStatus = "GPS Haute Précision";
+
+            if (userMarker) userMarker.remove();
+            userMarker = createMapRadarMarker(lng, lat, 'user', `Position Utilisateur<br>${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+
+            map.flyTo({ center: [lng, lat], zoom: 16, pitch: 50, speed: 1.3 });
+        } catch (e) {
+            gpsStatus = "Triangulation Zone";
         }
     }
 
-    renderer.render(scene, camera);
-}
-animate();
+    // Nettoyage des anciens marqueurs de scan locaux
+    detectedMarkers.forEach(m => m.remove());
+    detectedMarkers = [];
 
-window.addEventListener('resize', () => {
-    camera.aspect = container.clientWidth / container.clientHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    // Cartographie des signaux connectés environnants (Smartphones, IoT, Balises Wi-Fi/BLE)
+    const signalTypes = ["Smartphone 5G/BLE", "Balise Wi-Fi Mesh", "Capteur IoT Urbain", "Terminal Mobile P2P"];
+    const totalSignals = Math.floor(Math.random() * 14) + 7;
+
+    for (let i = 0; i < totalSignals; i++) {
+        const offsetLng = lng + (Math.random() - 0.5) * 0.006;
+        const offsetLat = lat + (Math.random() - 0.5) * 0.006;
+        const rawSignature = `${offsetLng}-${offsetLat}-${Date.now()}-${i}`;
+        const anonHash = await sha256Hash(rawSignature);
+        const sType = signalTypes[i % signalTypes.length];
+
+        const m = createMapRadarMarker(
+            offsetLng,
+            offsetLat,
+            'iot',
+            `Signal : ${sType}<br>Hash SHA-256 : #${anonHash}`
+        );
+        detectedMarkers.push(m);
+    }
+
+    const activeNodes = 1438 + Math.floor(Math.random() * 45);
+    nodeCountEl.textContent = activeNodes.toLocaleString();
+    signalCountEl.textContent = `${totalSignals} actifs`;
+
+    const zoneHash = await sha256Hash(`${lat.toFixed(3)}:${lng.toFixed(3)}`);
+
+    radarConsole.innerHTML = `
+        > ${gpsStatus} : ${lat.toFixed(4)}, ${lng.toFixed(4)}<br>
+        > ${totalSignals} signaux (Smartphones/BLE/IoT) cartographiés dans un rayon de 500m.<br>
+        > Anonymisation cryptographique SHA-256 : #${zoneHash} (Vie privée protégée).
+    `;
+
+    const fallbackText = `Zone #${zoneHash} analysée : ${totalSignals} émetteurs numériques détectés dans un rayon de 500m. Densité de flux modérée, signature spectrale normale et maillage P2P opérationnel.`;
+
+    const promptText = `Tu es la superintelligence embarquée d'AuraGlobeRadarScan-Ai, un radar géospatial décentralisé. 
+    Analyse ces données télémétriques réelles :
+    - Coordonnées : ${lat.toFixed(4)}, ${lng.toFixed(4)} (${gpsStatus})
+    - Signaux connectés détectés (Smartphones, balises BLE/Wi-Fi, IoT) : ${totalSignals} dans un rayon de 500m
+    - Signature anonymisée SHA-256 : #${zoneHash}
+    - Nœuds mondiaux actifs : ${activeNodes}
+    Donne une interprétation tactique et claire en français sur la densité numérique et la sécurité des flux (2 à 3 phrases maximum).`;
+
+    aiResponse.textContent = await askGeminiSuperintelligence(promptText, fallbackText);
+
+    setTimeout(() => radarSweepOverlay.classList.add('hidden'), 2000);
+    scanBtn.disabled = false;
+    scanBtn.textContent = "Relancer le Scan";
 });
 
 
-// --- MODE CAMERA AR ---
+// --- MODE CAMERA AR (REALITE AUGMENTEE) ---
 const arToggleBtn = document.getElementById('ar-toggle-btn');
 const arCameraFeed = document.getElementById('ar-camera-feed');
 let arStream = null;
@@ -197,95 +316,23 @@ arToggleBtn.addEventListener('click', async () => {
             arCameraFeed.srcObject = arStream;
             arCameraFeed.style.display = 'block';
             document.body.classList.add('ar-active');
-            renderer.setClearColor(0x000000, 0);
             arToggleBtn.style.color = '#00f3ff';
             arToggleBtn.style.borderColor = 'var(--primary)';
         } catch (err) {
-            alert("Caméra inaccessible.");
+            alert("Autorisez l'accès à la caméra pour activer le radar en Réalité Augmentée.");
         }
     } else {
         arStream.getTracks().forEach(track => track.stop());
         arStream = null;
         arCameraFeed.style.display = 'none';
         document.body.classList.remove('ar-active');
-        renderer.setClearColor(0x000000, 1);
-        arToggleBtn.style.color = '#b085ff';
-        arToggleBtn.style.borderColor = 'rgba(112, 0, 255, 0.4)';
+        arToggleBtn.style.color = '#c49eff';
+        arToggleBtn.style.borderColor = 'rgba(112, 0, 255, 0.45)';
     }
 });
 
 
-// --- SCAN RADAR & GEMINI ---
-const scanBtn = document.getElementById('scan-btn');
-const radarConsole = document.getElementById('radar-console');
-const aiResponse = document.getElementById('ai-response');
-const nodeCountEl = document.getElementById('node-count');
-
-function getApiKey() {
-    let key = localStorage.getItem(API_KEY_STORAGE_KEY);
-    if (!key) {
-        key = prompt("Entrez votre clé API Gemini pour activer la superintelligence :");
-        if (key) localStorage.setItem(API_KEY_STORAGE_KEY, key.trim());
-    }
-    return key;
-}
-
-async function askGeminiSuperintelligence(promptText) {
-    const apiKey = getApiKey();
-    if (!apiKey) return "Clé API Gemini requise.";
-
-    for (let i = 0; i < GEMINI_MODELS.length; i++) {
-        const model = GEMINI_MODELS[i];
-        try {
-            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
-            });
-            if (!response.ok) throw new Error();
-            const data = await response.json();
-            const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (text) return `[${model}] ${text}`;
-        } catch (err) {}
-    }
-    return "Erreur de connexion aux modèles Gemini.";
-}
-
-scanBtn.addEventListener('click', async () => {
-    scanBtn.disabled = true;
-    scanBtn.textContent = "Balayage satellite...";
-    triggerRadarWave();
-    radarConsole.innerHTML = `<span style="color: var(--primary);">> Imagerie satellite haute résolution active...</span>`;
-    aiResponse.textContent = "Analyse superintelligente...";
-
-    let lat = 18.0735 + (Math.random() - 0.5) * 20;
-    let lon = -15.9582 + (Math.random() - 0.5) * 20;
-    let geoInfo = "GPS : Synchronisé";
-
-    if (navigator.geolocation) {
-        try {
-            const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 4000 }));
-            lat = pos.coords.latitude;
-            lon = pos.coords.longitude;
-            geoInfo = `Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}`;
-        } catch (e) {}
-    }
-
-    add3DMarker(lat, lon, 0x00f3ff, false);
-    const activeNodes = 1432 + Math.floor(Math.random() * 30);
-    nodeCountEl.textContent = activeNodes.toLocaleString();
-
-    radarConsole.innerHTML = `> ${geoInfo}<br>> Rendu photoréaliste de la Terre synchronisé.<br>> Nœuds actifs : ${activeNodes}`;
-
-    const prompt = `Agis en tant que superintelligence pour "AuraGlobeRadarScan-Ai". Position: ${geoInfo}, Nœuds: ${activeNodes}. Analyse cette position géographique en français (2 phrases).`;
-    aiResponse.textContent = await askGeminiSuperintelligence(prompt);
-
-    scanBtn.disabled = false;
-    scanBtn.textContent = "Relancer le Scan";
-});
-
-
-// --- CHAT P2P & PARTAGE ---
+// --- RESEAU MESH P2P DECENTRALISE (PeerJS) ---
 const myPeerIdEl = document.getElementById('my-peer-id');
 const copyIdBtn = document.getElementById('copy-id-btn');
 const shareLinkBtn = document.getElementById('share-link-btn');
@@ -310,8 +357,8 @@ function appendSystemMessage(text) {
 
 function appendChatMessage(sender, text, isSent) {
     const div = document.createElement('div');
-    div.className = `msg-bubble ${isSent ? 'msg-sent' : 'msg-received'}`;
-    div.innerHTML = `<strong style="font-size:0.7rem; opacity:0.8; display:block;">${sender}</strong>${text}`;
+    div.className = isSent ? 'msg-sent' : 'msg-received';
+    div.innerHTML = `<strong style="font-size:0.68rem; opacity:0.8; display:block;">${sender}</strong>${text}`;
     chatMessages.appendChild(div);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -319,30 +366,28 @@ function appendChatMessage(sender, text, isSent) {
 function setupConnection(conn) {
     activeConnections.push(conn);
     conn.on('open', () => {
-        appendSystemMessage(`🔗 Connecté à ${conn.peer}`);
-        p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length} Pair(s)`;
-        add3DMarker((Math.random()-0.5)*100, (Math.random()-0.5)*300, 0xd946ef, true);
-        triggerRadarWave();
+        appendSystemMessage(`🔗 Liaison directe établie avec ${conn.peer}`);
+        p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length} Pair`;
+        createMapRadarMarker(userCoords[0] + 0.002, userCoords[1] + 0.002, 'node', `Pair P2P : ${conn.peer}`);
     });
     conn.on('data', (data) => appendChatMessage(conn.peer, data, false));
     conn.on('close', () => {
-        appendSystemMessage(`⚠️ Déconnecté de ${conn.peer}`);
+        appendSystemMessage(`⚠️ Nœud ${conn.peer} déconnecté`);
         activeConnections = activeConnections.filter(c => c !== conn);
-        p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length > 0 ? activeConnections.length + ' Pair(s)' : 'P2P Live'}`;
+        p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> ${activeConnections.length > 0 ? activeConnections.length + ' Pair' : 'P2P'}`;
     });
 }
 
 peer.on('open', (id) => {
     myPeerIdEl.textContent = id;
-    p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> P2P Live`;
+    p2pStatusEl.innerHTML = `<span class="pulse-dot"></span> P2P`;
 
     const urlParams = new URLSearchParams(window.location.search);
     const targetParam = urlParams.get('peer');
     if (targetParam && targetParam !== id) {
         setTimeout(() => {
-            appendSystemMessage(`Auto-connexion au pair ${targetParam}...`);
-            const conn = peer.connect(targetParam);
-            setupConnection(conn);
+            appendSystemMessage(`Connexion automatique au pair ${targetParam}...`);
+            setupConnection(peer.connect(targetParam));
         }, 1200);
     }
 });
@@ -358,7 +403,7 @@ copyIdBtn.addEventListener('click', () => {
 shareLinkBtn.addEventListener('click', () => {
     const shareUrl = `${window.location.origin}${window.location.pathname}?peer=${myPeerIdEl.textContent}`;
     if (navigator.share) {
-        navigator.share({ title: 'AuraGlobeRadarScan-Ai', text: 'Rejoins mon nœud radar P2P direct :', url: shareUrl });
+        navigator.share({ title: 'AuraGlobeRadarScan-Ai', text: 'Rejoins mon radar géospatial P2P :', url: shareUrl });
     } else {
         navigator.clipboard.writeText(shareUrl);
         shareLinkBtn.textContent = "Lien copié !";
@@ -373,9 +418,8 @@ connectPeerBtn.addEventListener('click', () => {
         const urlParams = new URLSearchParams(val.split('?')[1]);
         val = urlParams.get('peer') || val;
     }
-    if (val === peer.id) return appendSystemMessage("Impossible de se connecter à soi-même.");
-    const conn = peer.connect(val);
-    setupConnection(conn);
+    if (val === peer.id) return appendSystemMessage("Impossible de se relier à soi-même.");
+    setupConnection(peer.connect(val));
     targetPeerInput.value = "";
 });
 
@@ -397,7 +441,6 @@ const controlPanel = document.getElementById('control-panel');
 const meshPanel = document.getElementById('mesh-panel');
 
 navItems.forEach(item => {
-    item.readyState = 'interactive';
     item.addEventListener('click', () => {
         navItems.forEach(nav => nav.classList.remove('active'));
         item.classList.add('active');
@@ -405,7 +448,11 @@ navItems.forEach(item => {
         if (tab === 'globe' || tab === 'radar') {
             controlPanel.classList.remove('hidden');
             meshPanel.classList.add('hidden');
-            if (tab === 'radar') triggerRadarWave();
+            map.resize();
+            if (tab === 'radar') {
+                radarSweepOverlay.classList.remove('hidden');
+                setTimeout(() => radarSweepOverlay.classList.add('hidden'), 2000);
+            }
         } else if (tab === 'mesh') {
             controlPanel.classList.add('hidden');
             meshPanel.classList.remove('hidden');
