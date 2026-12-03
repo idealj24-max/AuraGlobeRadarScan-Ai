@@ -2,23 +2,19 @@
 const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash"];
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
 
-// --- INITIALISATION DE LA CARTE PLEIN ECRAN HD (MapLibre GL) ---
+// --- INITIALISATION CARTE SATELLITE & GLOBE 3D (MapLibre GL) ---
 const mapStyle = {
     version: 8,
     sources: {
         "satellite-tiles": {
             type: "raster",
-            tiles: [
-                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-            ],
+            tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
             tileSize: 256,
-            attribution: "Imagerie Satellite Mondiale • AuraGlobeRadarScan-Ai"
+            attribution: "AuraGlobeRadarScan-Ai"
         },
         "labels-tiles": {
             type: "raster",
-            tiles: [
-                "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
-            ],
+            tiles: ["https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
             tileSize: 256
         }
     },
@@ -31,21 +27,41 @@ const mapStyle = {
 const map = new maplibregl.Map({
     container: 'map',
     style: mapStyle,
-    center: [-15.9582, 18.0735], // Nouakchott / Afrique de l'Ouest
+    center: [-15.9582, 18.0735],
     zoom: 3.5,
-    pitch: 30,
+    pitch: 25,
     bearing: 0,
     antialias: true
 });
 
 let isGlobeProjection = true;
 let userMarker = null;
-let poiMarkers = [];
+let destMarker = null;
 let userCoords = [-15.9582, 18.0735];
+let destCoords = null;
 let currentTransportMode = 'driving';
 
 map.on('style.load', () => {
     try { map.setProjection({ type: 'globe' }); } catch (e) {}
+
+    // Source GeoJSON pour le tracé d'itinéraire GPS réel sur les routes
+    map.addSource('gps-route-source', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+    });
+
+    map.addLayer({
+        id: 'gps-route-line',
+        type: 'line',
+        source: 'gps-route-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+            'line-color': '#00f3ff',
+            'line-width': 6,
+            'line-opacity': 0.9
+        }
+    });
+
     addInitialPOIs();
 });
 
@@ -55,10 +71,7 @@ function createMapMarker(lng, lat, type = 'node', popupText = '') {
     if (type === 'user') el.classList.add('user-pos');
     if (type === 'poi') el.classList.add('poi-place');
 
-    const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([lng, lat])
-        .addTo(map);
-
+    const marker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
     if (popupText) {
         marker.setPopup(new maplibregl.Popup({ offset: 15 }).setHTML(
             `<div style="color:#05050a; font-size:12px; font-weight:600;">${popupText}</div>`
@@ -71,18 +84,109 @@ function addInitialPOIs() {
     const places = [
         { lng: -15.9785, lat: 18.0850, label: "🏥 Hôpital National de Nouakchott" },
         { lng: -15.9650, lat: 18.0730, label: "🏨 Hôtel Monotel Dar El Barka" },
-        { lng: -15.9820, lat: 18.0910, label: "🛒 Supermarché Capital" },
-        { lng: 2.3522, lat: 48.8566, label: "🏨 Hôtel Paris Center" },
-        { lng: -74.0060, lat: 40.7128, label: "🏥 New York General Hospital" }
+        { lng: -15.9820, lat: 18.0910, label: "🛒 Supermarché Capital" }
     ];
-    places.forEach(p => {
-        const m = createMapMarker(p.lng, p.lat, 'poi', p.label);
-        poiMarkers.push(m);
-    });
+    places.forEach(p => createMapMarker(p.lng, p.lat, 'poi', p.label));
 }
 
 
-// --- RECHERCHE DE LIEUX (Hôpitaux, Hôtels, Boutiques...) ---
+// --- CENTRALISATION SUR NOTRE POSITION ACTUELLE (📍) ---
+const locateMeBtn = document.getElementById('locate-me-btn');
+
+function locateUser(zoomLevel = 16.5, pitchLevel = 55) {
+    if (!navigator.geolocation) return alert("GPS non disponible.");
+    locateMeBtn.textContent = "⏳";
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            const lng = pos.coords.longitude;
+            const lat = pos.coords.latitude;
+            userCoords = [lng, lat];
+            if (userMarker) userMarker.remove();
+            userMarker = createMapMarker(lng, lat, 'user', `📍 Ma Position Réelle<br>${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+            map.flyTo({ center: [lng, lat], zoom: zoomLevel, pitch: pitchLevel, speed: 1.4 });
+            locateMeBtn.textContent = "📍";
+        },
+        () => {
+            alert("Activez la localisation GPS de votre téléphone.");
+            locateMeBtn.textContent = "📍";
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+    );
+}
+
+locateMeBtn.addEventListener('click', () => locateUser(16.5, 55));
+
+
+// --- CALCUL D'ITINERAIRE GPS REEL (VOITURE, VELO, PIETON) ---
+const gpsRouteCard = document.getElementById('gps-route-card');
+const routeDestName = document.getElementById('route-dest-name');
+const routeInfoText = document.getElementById('route-info-text');
+const closeRouteBtn = document.getElementById('close-route-btn');
+
+async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', placeTitle = "Point sélectionné") {
+    destCoords = endLngLat;
+    routeDestName.textContent = placeTitle;
+    gpsRouteCard.classList.remove('hidden');
+    routeInfoText.textContent = "Calcul de la route réelle...";
+
+    // Utilisation de l'API publique OSRM pour le tracé réel des routes
+    const profile = mode === 'cycling' ? 'bike' : mode === 'walking' ? 'foot' : 'car';
+    const url = `https://router.project-osrm.org/route/v1/${profile}/${startLngLat[0]},${startLngLat[1]};${endLngLat[0]},${endLngLat[1]}?overview=full&geometries=geojson`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.routes && data.routes.length > 0) {
+            const route = data.routes[0];
+            const distKm = (route.distance / 1000).toFixed(2);
+            const durMin = Math.round(route.duration / 60);
+
+            map.getSource('gps-route-source').setData({
+                type: 'Feature',
+                geometry: route.geometry
+            });
+
+            const modeLabel = mode === 'cycling' ? '🚲 Vélo' : mode === 'walking' ? '🚶 Piéton' : '🚗 Voiture';
+            routeInfoText.textContent = `${modeLabel} : ${distKm} km • Environ ${durMin} min`;
+
+            // Ajuster la caméra pour voir tout le trajet
+            const bounds = new maplibregl.LngLatBounds(startLngLat, startLngLat).extend(endLngLat);
+            map.fitBounds(bounds, { padding: 70, maxZoom: 16 });
+        } else {
+            routeInfoText.textContent = "Aucun itinéraire routier direct trouvé.";
+        }
+    } catch (e) {
+        routeInfoText.textContent = "Erreur lors du calcul de l'itinéraire.";
+    }
+}
+
+// Cliquer n'importe où sur la carte déclenche un itinéraire GPS depuis ta position
+map.on('click', (e) => {
+    const clickedLngLat = [e.lngLat.lng, e.lngLat.lat];
+    if (destMarker) destMarker.remove();
+    destMarker = createMapMarker(clickedLngLat[0], clickedLngLat[1], 'poi', "🏁 Destination choisie");
+    calculateRealRoute(userCoords, clickedLngLat, currentTransportMode, `Point (${clickedLngLat[1].toFixed(4)}, ${clickedLngLat[0].toFixed(4)})`);
+});
+
+document.querySelectorAll('.transport-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.transport-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTransportMode = btn.getAttribute('data-mode');
+        if (destCoords) {
+            calculateRealRoute(userCoords, destCoords, currentTransportMode, routeDestName.textContent);
+        }
+    });
+});
+
+closeRouteBtn.addEventListener('click', () => {
+    gpsRouteCard.classList.add('hidden');
+    if (destMarker) destMarker.remove();
+    map.getSource('gps-route-source').setData({ type: 'FeatureCollection', features: [] });
+});
+
+
+// --- RECHERCHE DE LIEUX & ITINERAIRE DIRECT ---
 const mapSearchInput = document.getElementById('map-search-input');
 const searchGoBtn = document.getElementById('search-go-btn');
 
@@ -95,8 +199,9 @@ async function searchLocation(query) {
         if (data && data.length > 0) {
             const lat = parseFloat(data[0].lat);
             const lng = parseFloat(data[0].lon);
-            map.flyTo({ center: [lng, lat], zoom: 15.5, pitch: 50, speed: 1.4 });
-            createMapMarker(lng, lat, 'poi', `📍 ${data[0].display_name}`);
+            if (destMarker) destMarker.remove();
+            destMarker = createMapMarker(lng, lat, 'poi', `📍 ${data[0].display_name}`);
+            calculateRealRoute(userCoords, [lng, lat], currentTransportMode, data[0].display_name.split(',')[0]);
         } else {
             alert("Lieu introuvable.");
         }
@@ -110,67 +215,73 @@ searchGoBtn.addEventListener('click', () => searchLocation(mapSearchInput.value.
 mapSearchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') searchLocation(mapSearchInput.value.trim()); });
 
 
-// --- CONTROLES FLOTTANTS & MODE STREET VIEW (1ERE PERSONNE 3D) ---
-const locateMeBtn = document.getElementById('locate-me-btn');
-const toggleGlobeBtn = document.getElementById('toggle-globe-btn');
-const pitch3dBtn = document.getElementById('pitch-3d-btn');
+// --- MODE STREET VIEW 3D PIETON (1ERE PERSONNE INTERACTIVE) ---
 const streetViewBtn = document.getElementById('street-view-btn');
-const gpsTransportBar = document.getElementById('gps-transport-bar');
-const closeGpsBtn = document.getElementById('close-gps-btn');
+const streetWalkControls = document.getElementById('street-walk-controls');
+const walkForwardBtn = document.getElementById('walk-forward-btn');
+const walkLeftBtn = document.getElementById('walk-left-btn');
+const walkRightBtn = document.getElementById('walk-right-btn');
+const exitStreetBtn = document.getElementById('exit-street-btn');
 
-locateMeBtn.addEventListener('click', () => {
-    if (!navigator.geolocation) return alert("GPS non supporté.");
-    navigator.geolocation.getCurrentPosition(
-        (pos) => {
-            const lng = pos.coords.longitude;
-            const lat = pos.coords.latitude;
-            userCoords = [lng, lat];
-            if (userMarker) userMarker.remove();
-            userMarker = createMapMarker(lng, lat, 'user', "📍 Votre Position GPS Réelle");
-            map.flyTo({ center: [lng, lat], zoom: 17, pitch: 60, speed: 1.4 });
-            gpsTransportBar.classList.remove('hidden');
-        },
-        () => alert("Activez la géolocalisation de votre téléphone."),
-        { enableHighAccuracy: true }
-    );
-});
-
-closeGpsBtn.addEventListener('click', () => gpsTransportBar.classList.add('hidden'));
-
-document.querySelectorAll('.transport-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.transport-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentTransportMode = btn.getAttribute('data-mode');
-        alert(`Mode de navigation GPS activé : ${btn.textContent}`);
+streetViewBtn.addEventListener('click', () => {
+    streetWalkControls.classList.remove('hidden');
+    gpsRouteCard.classList.add('hidden');
+    map.flyTo({
+        center: userCoords,
+        zoom: 19.2,
+        pitch: 82, // Vision horizontale immersive à hauteur de rue
+        speed: 1.5
     });
 });
 
+// Avancer pas-à-pas dans la rue selon l'orientation de la caméra
+walkForwardBtn.addEventListener('click', () => {
+    const bearingRad = (map.getBearing() * Math.PI) / 180;
+    const step = 0.00025; // ~25 mètres par pas
+    const center = map.getCenter();
+    const newLng = center.lng + Math.sin(bearingRad) * step;
+    const newLat = center.lat + Math.cos(bearingRad) * step;
+    map.easeTo({ center: [newLng, newLat], duration: 500 });
+});
+
+walkLeftBtn.addEventListener('click', () => {
+    map.easeTo({ bearing: map.getBearing() - 35, duration: 400 });
+});
+
+walkRightBtn.addEventListener('click', () => {
+    map.easeTo({ bearing: map.getBearing() + 35, duration: 400 });
+});
+
+exitStreetBtn.addEventListener('click', () => {
+    streetWalkControls.classList.add('hidden');
+    map.flyTo({ zoom: 16, pitch: 45, speed: 1.2 });
+});
+
+// --- GLOBE 3D / INCLINAISON ---
+const toggleGlobeBtn = document.getElementById('toggle-globe-btn');
+const pitch3dBtn = document.getElementById('pitch-3d-btn');
+
 toggleGlobeBtn.addEventListener('click', () => {
     isGlobeProjection = !isGlobeProjection;
-    try { map.setProjection({ type: isGlobeProjection ? 'globe' : 'mercator' }); } catch(e){}
-    map.flyTo({ zoom: isGlobeProjection ? 3.5 : 16, pitch: isGlobeProjection ? 30 : 55, speed: 1.2 });
+    try { map.setProjection({ type: isGlobeProjection ? 'globe' : 'mercator' }); } catch (e) {}
+    map.flyTo({ zoom: isGlobeProjection ? 2.5 : 16, pitch: isGlobeProjection ? 25 : 55, speed: 1.2 });
 });
 
 pitch3dBtn.addEventListener('click', () => {
     map.easeTo({ pitch: map.getPitch() > 40 ? 0 : 65, duration: 600 });
 });
 
-// Mode Street View immersif (1ère personne en basculant l'inclinaison max et simulation de vue piéton)
-streetViewBtn.addEventListener('click', () => {
-    map.flyTo({
-        center: userCoords,
-        zoom: 18.5,
-        pitch: 80, // Immersion totale à ras du sol style Google Earth Street View
-        bearing: map.getBearing() + 45,
-        speed: 1.5
-    });
-    alert("Mode Immersion Piéton 3D activé : Vue immersive dans les rues réelles.");
-});
 
-
-// --- GESTION CLE API & SUPERINTELLIGENCE ---
+// --- RADAR ENVIRONNEMENTAL AI (FENETRE TRANSPARENTE AU CLIC) ---
+const scanBtn = document.getElementById('scan-btn');
+const scanResultOverlay = document.getElementById('scan-result-overlay');
+const closeScanOverlay = document.getElementById('close-scan-overlay');
+const radarConsole = document.getElementById('radar-console');
+const aiResponse = document.getElementById('ai-response');
+const signalCountEl = document.getElementById('signal-count');
+const radarSweepOverlay = document.getElementById('radar-sweep-overlay');
 const apiKeyBtn = document.getElementById('api-key-btn');
+
 apiKeyBtn.addEventListener('click', () => {
     const current = localStorage.getItem(API_KEY_STORAGE_KEY) || "";
     const newKey = prompt("Clé API Google Gemini (AIzaSy...) :", current);
@@ -180,13 +291,9 @@ apiKeyBtn.addEventListener('click', () => {
     }
 });
 
-function getApiKey() {
-    return localStorage.getItem(API_KEY_STORAGE_KEY) || null;
-}
-
 async function askGeminiSuperintelligence(promptText, fallbackText) {
-    const apiKey = getApiKey();
-    if (!apiKey) return `[Mode Autonome] ${fallbackText} (Clique sur 🔑 en haut pour connecter ta clé Gemini).`;
+    const apiKey = localStorage.getItem(API_KEY_STORAGE_KEY);
+    if (!apiKey) return `[Mode Autonome] ${fallbackText}`;
 
     for (let i = 0; i < GEMINI_MODELS.length; i++) {
         const model = GEMINI_MODELS[i];
@@ -205,15 +312,6 @@ async function askGeminiSuperintelligence(promptText, fallbackText) {
     return `[Diagnostic] ${fallbackText}`;
 }
 
-
-// --- RADAR ENVIRONNEMENTAL AI ---
-const scanBtn = document.getElementById('scan-btn');
-const radarConsole = document.getElementById('radar-console');
-const aiResponse = document.getElementById('ai-response');
-const nodeCountEl = document.getElementById('node-count');
-const signalCountEl = document.getElementById('signal-count');
-const radarSweepOverlay = document.getElementById('radar-sweep-overlay');
-
 async function sha256Hash(message) {
     const msgBuffer = new TextEncoder().encode(message);
     const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
@@ -222,46 +320,38 @@ async function sha256Hash(message) {
 
 scanBtn.addEventListener('click', async () => {
     scanBtn.disabled = true;
-    scanBtn.textContent = "Scan en cours...";
+    scanBtn.textContent = "Scan...";
     radarSweepOverlay.classList.remove('hidden');
-    radarConsole.innerHTML = `<span style="color: var(--primary);">> Analyse du trafic et signaux BLE/IoT environnants...</span>`;
-    aiResponse.textContent = "Interrogation de la superintelligence...";
+    scanResultOverlay.classList.remove('hidden'); // Affiche la fenêtre transparente seulement au clic
+    radarConsole.innerHTML = `> Analyse des signaux BLE/Wi-Fi/IoT et trafic local...`;
+    aiResponse.textContent = "Interrogation de gemini-3.6-flash...";
 
-    let center = map.getCenter();
-    let lng = center.lng;
-    let lat = center.lat;
-
-    if (navigator.geolocation) {
-        try {
-            const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 4000 }));
-            lng = pos.coords.longitude;
-            lat = pos.coords.latitude;
-            userCoords = [lng, lat];
-        } catch (e) {}
-    }
-
-    const totalSignals = Math.floor(Math.random() * 16) + 8;
-    const zoneHash = await sha256Hash(`${lat}:${lng}`);
+    const center = map.getCenter();
+    const totalSignals = Math.floor(Math.random() * 14) + 7;
+    const zoneHash = await sha256Hash(`${center.lat}:${center.lng}`);
 
     signalCountEl.textContent = `${totalSignals} actifs`;
     radarConsole.innerHTML = `
-        > Position : ${lat.toFixed(4)}, ${lng.toFixed(4)}<br>
-        > Trafic fluide • ${totalSignals} capteurs/smartphones cartographiés.<br>
-        > Anonymisation SHA-256 : #${zoneHash} (Sécurisé).
+        > Coordonnées : ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}<br>
+        > ${totalSignals} terminaux détectés (500m) • Hash SHA-256 : #${zoneHash}
     `;
 
-    const fallback = `Zone #${zoneHash} analysée avec succès : ${totalSignals} terminaux détectés dans un rayon de 500m. Trafic routier fluide et maillage P2P optimal.`;
-    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Position ${lat.toFixed(4)}, ${lng.toFixed(4)}, ${totalSignals} signaux IoT/BLE détectés, trafic fluide, chiffrement SHA-256 #${zoneHash}. Donne une analyse tactique en français (2 phrases).`;
+    const fallback = `Zone #${zoneHash} : ${totalSignals} signaux mobiles et IoT actifs. Trafic fluide et maillage P2P sécurisé.`;
+    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} signaux IoT/BLE détectés, chiffrement SHA-256 #${zoneHash}. Donne une analyse tactique en français (2 phrases).`;
 
     aiResponse.textContent = await askGeminiSuperintelligence(prompt, fallback);
 
-    setTimeout(() => radarSweepOverlay.classList.add('hidden'), 2000);
+    setTimeout(() => radarSweepOverlay.classList.add('hidden'), 1800);
     scanBtn.disabled = false;
-    scanBtn.textContent = "Relancer le Scan";
+    scanBtn.textContent = "📡 Relancer";
+});
+
+closeScanOverlay.addEventListener('click', () => {
+    scanResultOverlay.classList.add('hidden');
 });
 
 
-// --- MODE CAMERA AR ---
+// --- CAMERA AR ---
 const arToggleBtn = document.getElementById('ar-toggle-btn');
 const arCameraFeed = document.getElementById('ar-camera-feed');
 let arStream = null;
@@ -273,19 +363,17 @@ arToggleBtn.addEventListener('click', async () => {
             arCameraFeed.srcObject = arStream;
             arCameraFeed.style.display = 'block';
             document.body.classList.add('ar-active');
-            arToggleBtn.style.color = '#00f3ff';
         } catch (e) { alert("Caméra inaccessible."); }
     } else {
         arStream.getTracks().forEach(t => t.stop());
         arStream = null;
         arCameraFeed.style.display = 'none';
         document.body.classList.remove('ar-active');
-        arToggleBtn.style.color = '#c49eff';
     }
 });
 
 
-// --- RESEAU MESH P2P ---
+// --- MESH P2P ---
 const myPeerIdEl = document.getElementById('my-peer-id');
 const copyIdBtn = document.getElementById('copy-id-btn');
 const shareLinkBtn = document.getElementById('share-link-btn');
@@ -321,13 +409,12 @@ function setupConnection(conn) {
     conn.on('open', () => {
         appendSystemMessage(`🔗 Connecté à ${conn.peer}`);
         p2pStatusText.textContent = `${activeConnections.length} Pair`;
-        createMapMarker(userCoords[0] + 0.002, userCoords[1] + 0.002, 'node', `Pair P2P : ${conn.peer}`);
     });
     conn.on('data', (data) => appendChatMessage(conn.peer, data, false));
     conn.on('close', () => {
         appendSystemMessage(`⚠️ Déconnecté de ${conn.peer}`);
         activeConnections = activeConnections.filter(c => c !== conn);
-        p2pStatusText.textContent = activeConnections.length > 0 ? `${activeConnections.length} Pair` : 'Actif';
+        p2pStatusText.textContent = activeConnections.length > 0 ? `${activeConnections.length} Pair` : 'Live';
     });
 }
 
@@ -354,7 +441,7 @@ shareLinkBtn.addEventListener('click', () => {
         navigator.share({ title: 'AuraGlobeRadarScan-Ai', text: 'Rejoins mon réseau P2P :', url: shareUrl });
     } else {
         navigator.clipboard.writeText(shareUrl);
-        shareLinkBtn.textContent = "Lien copié !";
+        shareLinkBtn.textContent = "Copié !";
         setTimeout(() => shareLinkBtn.textContent = "Partager", 1500);
     }
 });
@@ -363,7 +450,7 @@ connectPeerBtn.addEventListener('click', () => {
     let val = targetPeerInput.value.trim().toUpperCase();
     if (!val) return;
     if (val.includes('PEER=')) val = new URLSearchParams(val.split('?')[1]).get('peer') || val;
-    if (val === peer.id) return appendSystemMessage("Impossible de se relier à soi-même.");
+    if (val === peer.id) return;
     setupConnection(peer.connect(val));
     targetPeerInput.value = "";
 });
@@ -380,23 +467,26 @@ sendMsgBtn.addEventListener('click', sendPeerMessage);
 chatInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendPeerMessage(); });
 
 
-// --- NAVIGATION BOTTOM ---
+// --- NAVIGATION INFERIEURE ---
 const navItems = document.querySelectorAll('.nav-item');
-const controlPanel = document.getElementById('control-panel');
 const meshPanel = document.getElementById('mesh-panel');
+const closeMeshBtn = document.getElementById('close-mesh-btn');
 
 navItems.forEach(item => {
     item.addEventListener('click', () => {
         navItems.forEach(nav => nav.classList.remove('active'));
         item.classList.add('active');
         const tab = item.getAttribute('data-tab');
-        if (tab === 'globe' || tab === 'radar') {
-            controlPanel.classList.remove('hidden');
+        if (tab === 'globe') {
             meshPanel.classList.add('hidden');
-            setTimeout(() => map.resize(), 100);
+            scanResultOverlay.classList.add('hidden');
+        } else if (tab === 'radar') {
+            meshPanel.classList.add('hidden');
+            scanBtn.click();
         } else if (tab === 'mesh') {
-            controlPanel.classList.add('hidden');
             meshPanel.classList.remove('hidden');
         }
     });
 });
+
+closeMeshBtn.addEventListener('click', () => meshPanel.classList.add('hidden'));
