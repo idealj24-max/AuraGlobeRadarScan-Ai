@@ -7,109 +7,122 @@
     <title>AuraGlobeRadarScan-Ai</title>
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="style.css">
-    <!-- MapLibre GL JS pour le Globe 3D & Cartographie Mondiale HD -->
     <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-    <!-- PeerJS pour le réseau Mesh P2P -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
-    <!-- Flux Caméra AR Plein Écran -->
     <video id="ar-camera-feed" autoplay playsinline muted></video>
 
     <div id="app-container">
-        <!-- Barre de recherche universelle style Google Maps en haut -->
+        <!-- Barre de recherche universelle en haut -->
         <div id="top-search-bar">
-            <input type="text" id="map-search-input" placeholder="🔍 Rechercher lieu, hôtel, hôpital, boutique...">
+            <input type="text" id="map-search-input" placeholder="🔍 Lieu, hôtel, hôpital, boutique...">
             <button id="search-go-btn" class="mini-btn">Go</button>
             <button id="api-key-btn" class="mini-btn api-mini" title="Clé API Gemini">🔑</button>
             <button id="ar-toggle-btn" class="mini-btn ar-btn" title="Caméra AR">📷</button>
         </div>
 
-        <!-- Vue Carte / Globe Plein Écran -->
+        <!-- Compteurs compacts en haut -->
+        <div class="overlay-card top-stats">
+            <div class="stat-item">
+                <span class="stat-label">Mesh</span>
+                <span class="stat-value" id="node-count">1,470</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">IoT/BLE</span>
+                <span class="stat-value" id="signal-count">8 actifs</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">P2P</span>
+                <span class="stat-value" id="p2p-status-text" style="color:#00ff88;">Live</span>
+            </div>
+        </div>
+
+        <!-- Carte & Globe 3D 100% Plein Écran -->
         <main id="globe-view">
             <div id="map"></div>
-            
             <div id="radar-sweep-overlay" class="hidden"></div>
+        </main>
 
-            <!-- Stats en haut -->
-            <div class="overlay-card top-stats">
-                <div class="stat-item">
-                    <span class="stat-label">Nœuds Mesh</span>
-                    <span class="stat-value" id="node-count">1,470</span>
-                </div>
-                <div class="stat-item">
-                    <span class="stat-label">IoT/BLE</span>
-                    <span class="stat-value" id="signal-count">11 actifs</span>
-                </div>
-                <div class="stat-item">
-                    <span class="stat-label">P2P Live</span>
-                    <span class="stat-value" id="p2p-status-text" style="color:#00ff88;">Actif</span>
-                </div>
+        <!-- Boutons Flottants toujours accessibles à droite -->
+        <div class="map-controls-floating">
+            <button id="locate-me-btn" class="float-btn" title="Ma position GPS">📍</button>
+            <button id="toggle-globe-btn" class="float-btn" title="Globe 3D / Vue Rue">🌐</button>
+            <button id="pitch-3d-btn" class="float-btn" title="Inclinaison 3D">📐</button>
+            <button id="street-view-btn" class="float-btn street-btn" title="Mode Piéton 3D 1ère Personne">🚶‍♂️</button>
+        </div>
+
+        <!-- Contrôles d'Immersion Street View 3D (1ère personne) -->
+        <div id="street-walk-controls" class="hidden">
+            <span class="walk-title">👁️ Immersion Rue 3D</span>
+            <div class="walk-btns">
+                <button id="walk-left-btn" class="mini-btn">↺ Gauche</button>
+                <button id="walk-forward-btn" class="cyber-btn small">⬆️ Avancer</button>
+                <button id="walk-right-btn" class="mini-btn">↻ Droite</button>
+                <button id="exit-street-btn" class="mini-btn danger">✕</button>
             </div>
+        </div>
 
-            <!-- Contrôles Flottants Google Earth (Ma position, Globe/Rue, 3D, Mode Street View) -->
-            <div class="map-controls-floating">
-                <button id="locate-me-btn" class="float-btn" title="Ma position GPS">📍</button>
-                <button id="toggle-globe-btn" class="float-btn" title="Globe 3D / Plan">🌐</button>
-                <button id="pitch-3d-btn" class="float-btn" title="Inclinaison 3D">📐</button>
-                <button id="street-view-btn" class="float-btn street-btn" title="Immersion 1ère Personne 3D">🚶‍♂️</button>
+        <!-- Panneau Itinéraire GPS (Voiture, Vélo, Piéton) -->
+        <div id="gps-route-card" class="hidden">
+            <div class="route-header">
+                <strong id="route-dest-name">Destination GPS</strong>
+                <button id="close-route-btn" class="mini-btn">✕</button>
             </div>
-
-            <!-- Sélecteur de mode de transport GPS (Voiture, Vélo, Piéton) -->
-            <div id="gps-transport-bar" class="hidden">
+            <div class="transport-modes">
                 <button class="transport-btn active" data-mode="driving">🚗 Voiture</button>
                 <button class="transport-btn" data-mode="cycling">🚲 Vélo</button>
                 <button class="transport-btn" data-mode="walking">🚶 Piéton</button>
-                <button id="close-gps-btn" class="mini-btn">✕</button>
             </div>
-        </main>
+            <div id="route-info-text" class="route-metrics">Calcul de l'itinéraire en cours...</div>
+        </div>
 
-        <!-- Panneau de Contrôle Radar & IA -->
-        <section id="control-panel">
-            <div class="panel-header">
-                <h2>Radar Environnemental AI & GPS</h2>
-                <button id="scan-btn" class="cyber-btn">Activer le Scan</button>
+        <!-- Fenêtre Transparente des Résultats du Scan IA (Masquée par défaut, s'affiche au clic sur Scan) -->
+        <div id="scan-result-overlay" class="hidden">
+            <div class="scan-overlay-header">
+                <span>📡 Diagnostic Radar & Superintelligence</span>
+                <button id="close-scan-overlay" class="mini-btn">✕</button>
             </div>
-
-            <div class="radar-console" id="radar-console">
-                <p class="console-placeholder">Zoome sur n'importe quelle rue ou clique sur "Activer le Scan" pour analyser les flux...</p>
-            </div>
-
+            <div class="radar-console" id="radar-console"></div>
             <div class="ai-assistant-box">
                 <div class="ai-title">🤖 Superintelligence (gemini-3.6-flash)</div>
-                <div id="ai-response" class="ai-text">Prêt pour la navigation GPS mondiale et l'analyse des flux urbains en direct.</div>
+                <div id="ai-response" class="ai-text"></div>
             </div>
-        </section>
+        </div>
+
+        <!-- Barre d'action compacte en bas (Laisse toute la carte visible) -->
+        <div id="compact-action-bar">
+            <span class="hint-text">Appuie sur la carte pour un itinéraire GPS</span>
+            <button id="scan-btn" class="cyber-btn">📡 Activer le Scan</button>
+        </div>
 
         <!-- Panneau Chat P2P Décentralisé -->
         <section id="mesh-panel" class="hidden">
             <div class="mesh-header">
                 <div class="my-id-box">
-                    <span class="id-label">ID Nœud :</span>
-                    <strong id="my-peer-id">Génération...</strong>
+                    <span>ID Nœud : <strong id="my-peer-id">...</strong></span>
                     <div class="id-btns">
                         <button id="copy-id-btn" class="mini-btn">Copier</button>
                         <button id="share-link-btn" class="mini-btn">Partager</button>
+                        <button id="close-mesh-btn" class="mini-btn">✕</button>
                     </div>
                 </div>
                 <div class="connect-box">
-                    <input type="text" id="target-peer-id" placeholder="ID du nœud voisin ou lien...">
+                    <input type="text" id="target-peer-id" placeholder="ID du nœud voisin...">
                     <button id="connect-peer-btn" class="cyber-btn small">Relier</button>
                 </div>
             </div>
-
             <div class="chat-messages" id="chat-messages">
                 <div class="sys-msg">Réseau maillé P2P décentralisé prêt.</div>
             </div>
-
             <div class="chat-input-bar">
                 <input type="text" id="chat-input" placeholder="Message chiffré P2P...">
                 <button id="send-msg-btn" class="cyber-btn small">Envoyer</button>
             </div>
         </section>
 
-        <!-- Barre de navigation mobile -->
+        <!-- Navigation inférieure -->
         <nav class="bottom-nav">
             <button class="nav-item active" data-tab="globe">🌍 Carte 3D</button>
             <button class="nav-item" data-tab="radar">📡 Radar AI</button>
