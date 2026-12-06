@@ -185,28 +185,32 @@ body.ar-active #map {
 .map-controls-floating {
     position: absolute;
     right: 12px;
-    top: 115px;
+    top: 112px;
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 8px;
     z-index: 25;
 }
 
 .float-btn {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     background: rgba(10, 15, 30, 0.88);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--border);
     color: #fff;
-    font-size: 1.15rem;
+    font-size: 1.1rem;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+.compass-float-btn {
+    border-color: #00ff88;
 }
 
 .street-btn {
@@ -216,6 +220,170 @@ body.ar-active #map {
 
 .float-btn:active {
     transform: scale(0.92);
+}
+
+/* Panneau Navigation GPS Hors-Ligne & Boussole */
+#offline-compass-panel {
+    position: absolute;
+    bottom: 112px;
+    left: 12px;
+    right: 12px;
+    background: rgba(10, 15, 30, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid #00ff88;
+    border-radius: 16px;
+    padding: 10px 12px;
+    z-index: 29;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.75);
+}
+
+.compass-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #00ff88;
+}
+
+.compass-main-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.compass-dial-wrapper {
+    position: relative;
+    width: 82px;
+    height: 82px;
+    border-radius: 50%;
+    border: 2px solid var(--primary);
+    background: radial-gradient(circle, rgba(0, 243, 255, 0.14) 0%, rgba(5, 5, 10, 0.92) 75%);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 0 12px rgba(0, 243, 255, 0.25);
+}
+
+.compass-rose {
+    position: absolute;
+    inset: 0;
+    transition: transform 0.15s ease-out;
+}
+
+.compass-rose span {
+    position: absolute;
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.dir-n { top: 3px; left: 50%; transform: translateX(-50%); color: #ff6b6b !important; }
+.dir-s { bottom: 3px; left: 50%; transform: translateX(-50%); }
+.dir-e { right: 5px; top: 50%; transform: translateY(-50%); }
+.dir-w { left: 5px; top: 50%; transform: translateY(-50%); }
+
+.compass-target-arrow {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 20px;
+    height: 33px;
+    margin-left: -10px;
+    transform-origin: 50% 33px;
+    color: #00ff88;
+    font-size: 1.15rem;
+    text-align: center;
+    line-height: 1;
+    text-shadow: 0 0 8px #00ff88;
+    transition: transform 0.2s ease-out;
+}
+
+.compass-center-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fff;
+    z-index: 2;
+}
+
+.compass-telemetry {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.tel-target-name {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tel-metrics {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--primary);
+}
+
+.tel-coords {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    font-family: monospace;
+}
+
+.offline-save-actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 2px;
+    flex-wrap: wrap;
+}
+
+.waypoints-list {
+    max-height: 92px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 6px;
+}
+
+.waypoint-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 0.74rem;
+}
+
+.waypoint-item.selected {
+    border-color: #00ff88;
+    background: rgba(0, 255, 136, 0.12);
+}
+
+.wp-info {
+    flex: 1;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wp-info strong {
+    color: var(--primary);
 }
 
 #street-walk-controls {
@@ -398,8 +566,8 @@ body.ar-active #map {
 }
 
 .cyber-btn.small {
-    padding: 6px 12px;
-    font-size: 0.74rem;
+    padding: 5px 10px;
+    font-size: 0.72rem;
 }
 
 /* Marqueurs sur la carte */
@@ -425,6 +593,14 @@ body.ar-active #map {
     height: 16px;
     background: #ffaa00;
     box-shadow: 0 0 12px #ffaa00;
+}
+
+.radar-node-marker.saved-wp {
+    width: 16px;
+    height: 16px;
+    background: #ff007f;
+    border: 2px solid #fff;
+    box-shadow: 0 0 14px #ff007f;
 }
 
 .radar-node-marker.detected-device {
