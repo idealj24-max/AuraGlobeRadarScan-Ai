@@ -12,7 +12,7 @@ const mapStyle = {
             tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
             tileSize: 256,
             maxzoom: 17,
-            attribution: "AuraGlobeRadarScan-Ai"
+            attribution: "AuraGlobe"
         },
         "labels-tiles": {
             type: "raster",
@@ -345,7 +345,8 @@ function renderSavedWaypointsOnMap() {
     waypointMarkers.forEach(m => m.remove());
     waypointMarkers = [];
     savedWaypoints.forEach(wp => {
-        const m = createMapMarker(wp.lng, wp.lat, 'waypoint', `📌 ${wp.name}\n(${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)})`);
+        const popupContent = `📌 ${wp.name}\n(${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)})` + (wp.photo ? `<br><img src="${wp.photo}" style="width:100px; border-radius:6px; margin-top:4px;" />` : '');
+        const m = createMapMarker(wp.lng, wp.lat, 'waypoint', popupContent);
         waypointMarkers.push(m);
     });
 }
@@ -367,7 +368,7 @@ function renderSavedWaypointsList() {
         const info = document.createElement('div');
         info.className = 'wp-info';
         const dist = computeHaversineMeters(userCoords[0], userCoords[1], wp.lng, wp.lat);
-        info.innerHTML = `<strong>📌 ${wp.name}</strong> • ${formatDistance(dist)}`;
+        info.innerHTML = `<strong>📌 ${wp.name}</strong> • ${formatDistance(dist)}${wp.photo ? ' 📷' : ''}`;
         info.addEventListener('click', () => {
             activeWaypoint = wp;
             renderSavedWaypointsList();
@@ -396,7 +397,7 @@ function renderSavedWaypointsList() {
     });
 }
 
-function saveNewWaypoint(lng, lat, defaultLabel) {
+function saveNewWaypoint(lng, lat, defaultLabel, photoDataUrl = null) {
     const nameInput = prompt("Nom du point GPS hors-ligne :", defaultLabel);
     if (nameInput === null) return;
     const cleanName = nameInput.trim() || defaultLabel;
@@ -405,7 +406,8 @@ function saveNewWaypoint(lng, lat, defaultLabel) {
         id: Date.now(),
         name: cleanName,
         lng: lng,
-        lat: lat
+        lat: lat,
+        photo: photoDataUrl
     };
     savedWaypoints.unshift(newWp);
     localStorage.setItem(WAYPOINTS_STORAGE_KEY, JSON.stringify(savedWaypoints));
@@ -491,7 +493,7 @@ saveCenterGpsBtn.addEventListener('click', () => {
 });
 
 
-// --- CALCUL ITINERAIRE & CAP DIRECT ---
+// --- CALCUL ITINÉRAIRE & CAP DIRECT ---
 const routeDestName = document.getElementById('route-dest-name');
 const routeInfoText = document.getElementById('route-info-text');
 const closeRouteBtn = document.getElementById('close-route-btn');
@@ -562,7 +564,6 @@ map.on('click', (e) => {
     if (destMarker) destMarker.remove();
     destMarker = createMapMarker(clickedLngLat[0], clickedLngLat[1], 'poi', "🏁 Destination choisie");
     
-    // Propose d'enregistrer le point cliqué directement dans les waypoints hors-ligne
     if (confirm(`Enregistrer ce point (${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}) dans vos waypoints hors-ligne ?`)) {
         saveNewWaypoint(clickedLngLat[0], clickedLngLat[1], `Point Carte (${e.lngLat.lat.toFixed(2)}, ${e.lngLat.lng.toFixed(2)})`);
     }
@@ -598,7 +599,6 @@ async function searchLocation(query) {
     if (!query) return;
     searchGoBtn.textContent = "...";
 
-    // 1. Saisie directe de coordonnées (ex: 25.3823, -6.0994)
     const coordMatch = query.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (coordMatch) {
         const lat = parseFloat(coordMatch[1]);
@@ -617,7 +617,6 @@ async function searchLocation(query) {
         }
     }
 
-    // 2. Recherche par nom (Nominatim)
     try {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
         const data = await res.json();
@@ -767,7 +766,7 @@ scanBtn.addEventListener('click', async () => {
     `;
 
     const fallback = `Zone #${zoneHash} : ${totalSignals} terminaux mobiles et capteurs IoT cartographiés en direct.`;
-    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} appareils détectés, hash #${zoneHash}. Analyse tactique (2 phrases).`;
+    const prompt = `Analyse radar géospatial AuraGlobe : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} appareils détectés, hash #${zoneHash}. Analyse tactique (2 phrases).`;
 
     aiResponse.textContent = await askGeminiSuperintelligence(prompt, fallback);
 
@@ -782,9 +781,11 @@ closeScanOverlay.addEventListener('click', () => {
 });
 
 
-// --- CAMERA AR ---
+// --- CAMERA AR & CAPTURE PHOTO GÉOLOCALISÉE ---
 const arToggleBtn = document.getElementById('ar-toggle-btn');
 const arCameraFeed = document.getElementById('ar-camera-feed');
+const arCaptureBtn = document.getElementById('ar-capture-btn');
+const arSnapshotCanvas = document.getElementById('ar-snapshot-canvas');
 let arStream = null;
 
 arToggleBtn.addEventListener('click', async () => {
@@ -793,16 +794,46 @@ arToggleBtn.addEventListener('click', async () => {
             arStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
             arCameraFeed.srcObject = arStream;
             arCameraFeed.style.display = 'block';
+            arCaptureBtn.classList.remove('hidden');
             document.body.classList.add('ar-active');
             arToggleBtn.classList.add('active');
-        } catch (e) { alert("Caméra inaccessible."); }
+        } catch (e) { alert("Caméra inaccessible ou permission refusée."); }
     } else {
+        stopARCamera();
+    }
+});
+
+function stopARCamera() {
+    if (arStream) {
         arStream.getTracks().forEach(t => t.stop());
         arStream = null;
-        arCameraFeed.style.display = 'none';
-        document.body.classList.remove('ar-active');
-        arToggleBtn.classList.remove('active');
     }
+    arCameraFeed.style.display = 'none';
+    arCaptureBtn.classList.add('hidden');
+    document.body.classList.remove('ar-active');
+    arToggleBtn.classList.remove('active');
+}
+
+// Clic sur le bouton déclencheur photo AR
+arCaptureBtn.addEventListener('click', () => {
+    if (!arStream) return;
+
+    // Capture l'image vidéo sur un canvas caché
+    arSnapshotCanvas.width = arCameraFeed.videoWidth || 1280;
+    arSnapshotCanvas.height = arCameraFeed.videoHeight || 720;
+    const ctx = arSnapshotCanvas.getContext('2d');
+    ctx.drawImage(arCameraFeed, 0, 0, arSnapshotCanvas.width, arSnapshotCanvas.height);
+    const photoDataUrl = arSnapshotCanvas.toDataURL('image/jpeg', 0.85);
+
+    // Récupère la position actuelle du téléphone ou du centre de la carte
+    const targetLng = userCoords[0];
+    const targetLat = userCoords[1];
+
+    // Coupe la caméra AR pour basculer sur l'enregistrement du Waypoint
+    stopARCamera();
+
+    // Enregistre automatiquement le point avec la photo attachée
+    saveNewWaypoint(targetLng, targetLat, `Point AR #${savedWaypoints.length + 1}`, photoDataUrl);
 });
 
 
@@ -877,7 +908,7 @@ copyIdBtn.addEventListener('click', () => {
 shareLinkBtn.addEventListener('click', () => {
     const shareUrl = `${window.location.origin}${window.location.pathname}?peer=${myPeerIdEl.textContent}`;
     if (navigator.share) {
-        navigator.share({ title: 'AuraGlobeRadarScan-Ai', text: 'Rejoins mon réseau P2P :', url: shareUrl });
+        navigator.share({ title: 'AuraGlobe', text: 'Rejoins mon réseau P2P :', url: shareUrl });
     } else {
         navigator.clipboard.writeText(shareUrl);
         shareLinkBtn.textContent = "Copié !";
