@@ -1,44 +1,55 @@
-# 🌍 AuraGlobeRadarScan-Ai
+# 🌍 AuraGlobe
 
-[![Live Demo](https://img.shields.io/badge/Démo_Live-GitHub_Pages-00f3ff?style=for-the-badge)](https://idealj24-max.github.io/AuraGlobeRadarScan-Ai/)
-[![PWA](https://img.shields.io/badge/PWA-Offline_Ready-00ff88?style=for-the-badge)]()
-[![AI](https://img.shields.io/badge/Gemini_AI-3.6_/_3.8_Flash-7000ff?style=for-the-badge)]()
-
-**AuraGlobeRadarScan-Ai** est une Progressive Web App (PWA) géospatiale et décentralisée conçue pour la navigation 3D interactive, la navigation GPS 100 % hors-ligne par boussole, l'analyse tactique de l'environnement par intelligence artificielle et la communication Peer-to-Peer (P2P) sans serveur central.
+**AuraGlobe** est une application web progressive (PWA) de navigation géospatiale tactique, de cartographie 3D interactive et de communication décentralisée de pair à pair (P2P). Conçue pour fonctionner de manière fluide et 100 % autonome sur le terrain (mobile et smartphone), elle ne nécessite aucune installation de l'infrastructure lourde et s'exécute directement depuis le navigateur.
 
 ---
 
-## ✨ Fonctionnalités Principales
+## 🔗 Liens du Projet
 
-* **🌐 Globe 3D & Cartographie Satellite Haute Résolution :** Propulsion via **MapLibre GL JS** avec bascule fluide entre vue Globe 3D et projection plane, inclinaison dynamique et mode **Immersion Piéton 3D (1ère personne)** optimisé (sur-échantillonnage intelligent sans coupure de tuiles).
-* **🧭 Navigation GPS 100 % Hors-Ligne & Boussole Tactique :** Système de guidage fonctionnel en zone isolée (désert, chantier) utilisant les capteurs magnétiques et la puce GPS pure du smartphone. Permet d'enregistrer des repères (Waypoints) en local (`localStorage`) et de suivre la distance et le cap exacts en direct avec une boussole animée.
-* **📡 Radar Environnemental & Cartographie en Direct :** Détection et affichage dynamique sur la carte des terminaux actifs environnants (BLE, Wi-Fi, IoT, véhicules) dans un rayon de 500 m reliés par télémétrie, sécurisés par empreinte cryptographique **SHA-256** et analysés par **Google Gemini** (`gemini-3.6-flash` / `gemini-3.8-flash`) + mode autonome hors-ligne.
-* **📷 Mode Réalité Augmentée (AR) :** Superposition de la carte et des données radar directement sur le flux caméra arrière du smartphone.
-* **🔗 Réseau Maillé P2P Décentralisé :** Messagerie chiffrée directe entre appareils via **WebRTC / PeerJS**, avec partage rapide d'identifiant ou de lien de connexion directe (`?peer=ID`).
-* **📱 Architecture PWA Légère & Hors-Ligne :** Installable sur Android et iOS via Service Worker (`sw.js`) et Manifest (`manifest.json`), développée avec une approche *Mobile-First* sans dépendance backend lourde.
+* **Application Live (GitHub Pages) :** [https://idealj24-max.github.io/AuraGlobe/](https://idealj24-max.github.io/AuraGlobe/) *(Remplace le nom du dépôt si nécessaire)*
+* **Dépôt GitHub :** [https://github.com/idealj24-max/AuraGlobe](https://github.com/idealj24-max/AuraGlobe)
+* **Auteur :** Idrissa Sall ([@idealj24-max](https://github.com/idealj24-max))
 
 ---
 
-## 🛠️ Stack Technique
+## 🚀 Fonctionnalités Clés
 
-* **Frontend :** HTML5, CSS3 (Glassmorphism UI, `100dvh` mobile-first), JavaScript Vanilla (ES6+)
-* **Cartographie & Routage :** MapLibre GL JS v4.7.1, ArcGIS World Imagery, OSRM API, OpenStreetMap Nominatim
-* **Navigation & Capteurs :** Haversine & Azimut math formulas, Web Geolocation API, DeviceOrientation Sensor API
-* **Intelligence Artificielle :** Google Gemini API (`gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-2.5-flash`)
-* **Réseau P2P & Sécurité :** PeerJS v1.5.4 (WebRTC), Web Crypto API (`SHA-256`), LocalStorage (Waypoints)
+* **🗺️ Cartographie Globe 3D & Satellite :** Moteur 3D interactif haute performance (propulsé par MapLibre GL) avec bascule instantanée entre la vue Globe sphérique et la projection Mercator, imagerie satellite ArcGIS haute résolution et contrôle de l'inclinaison (pitch).
+* **🧭 Boussole & GPS Hors-Ligne :** Enregistrement de waypoints locaux persistants via le stockage du navigateur (`localStorage`), calcul dynamique de distance par la formule de Haversine, relèvement de cap et indicateur directionnel de boussole opérationnel sans connexion internet.
+* **📸 Capture Photo AR Géolocalisée :** Activation de la caméra arrière en mode réalité augmentée pour viser un point d'intérêt sur le terrain, prise de vue instantanée convertie et liée aux coordonnées GPS du moment pour un enregistrement visuel direct dans vos waypoints hors-ligne.
+* **🔍 Recherche Universelle & Coordonnées GPS Directes :** Barre de recherche intelligente permettant de chercher n'importe quel lieu géographique dans le monde (via Nominatim) ou de saisir directement des coordonnées GPS exactes (ex: `25.3823, -6.0994`) pour centrer la carte et lancer un guidage immédiat.
+* **📡 Radar IoT / BLE & Superintelligence IA :** Cartographie de proximité des terminaux et balises environnants avec génération de hash de zone et analyse tactique automatisée par l'intelligence artificielle Google Gemini (`gemini-3.6-flash`). Possibilité de renseigner sa propre clé API via l'icône **🔑** (stockée exclusivement en local). En l'absence de clé, l'application bascule en **Mode Autonome**.
+* **🔗 Mesh P2P Décentralisé :** Réseau de communication chiffré de pair à pair (sans serveur intermédiaire) basé sur PeerJS. Partagez votre lien ou votre ID de nœud (`AURA-XXXXX`) pour dialoguer en direct avec un proche.
+* **🚶‍♂️ Immersion Piéton 3D :** Mode de déplacement immersif en première personne pour une exploration rapprochée du terrain.
 
 ---
 
-## 🚀 Utilisation Rapide
+## 🛠️ Stack Technique & Architecture
 
-1. **Ouvrir l'application :** Accédez directement à [https://idealj24-max.github.io/AuraGlobeRadarScan-Ai/](https://idealj24-max.github.io/AuraGlobeRadarScan-Ai/) depuis votre navigateur mobile ou desktop.
-2. **Utiliser le GPS Hors-Ligne & la Boussole :** Appuyez sur l'icône **🧭** pour ouvrir le panneau de boussole tactique. Enregistrez votre position actuelle ou un point de visée sur la carte, puis laissez la flèche directionnelle vous guider pas à pas même sans connexion internet.
-3. **Configurer l'IA (Optionnel) :** Appuyez sur l'icône **🔑** en haut à droite pour renseigner votre clé API Google Gemini (stockée uniquement en local dans votre navigateur). Sans clé, l'application bascule automatiquement en **Mode Autonome**.
-4. **Explorer en 3D & Radar :** Touchez le bouton **🚶‍♂️** pour l'immersion piéton, ou **📡 Activer le Scan** pour cartographier les terminaux des environs avec analyse tactique par l'IA.
-5. **Communiquer en P2P :** Ouvrez l'onglet **🔗 Mesh P2P**, partagez votre lien ou votre ID (`AURA-XXXXX`) à un proche et échangez directement sans serveur intermédiaire.
+* **Frontend :** HTML5, CSS3, JavaScript (Vanilla ES6+), Architecture PWA modulaire (offline-first).
+* **Cartographie & Rendu :** MapLibre GL JS, ArcGIS World Imagery & World Boundaries.
+* **Réseau P2P & WebRTC :** PeerJS pour la signalisation et les flux de messages chiffrés.
+* **IA & Routage :** API Google Gemini, OSRM (Open Source Routing Machine), Nominatim OpenStreetMap.
+* **Stockage Local :** `localStorage` pour la persistance des waypoints GPS et des préférences utilisateur.
+
+---
+
+## 📱 Installation & Utilisation sur Mobile
+
+Étant une Progressive Web App (PWA) optimisée pour mobile, **AuraGlobe** peut être ouverte directement depuis le navigateur de votre smartphone et ajoutée à l'écran d'accueil pour un usage plein écran hors-ligne.
+
+1. Rendez-vous sur le lien de l'application : [https://idealj24-max.github.io/AuraGlobe/](https://idealj24-max.github.io/AuraGlobe/)
+2. Dans le menu de votre navigateur mobile (Chrome / Samsung Internet), sélectionnez **"Ajouter à l'écran d'accueil"** ou **"Installer l'application"**.
+3. Autorisez l'accès à la géolocalisation GPS et à la boussole lorsque cela vous est demandé pour profiter pleinement des fonctionnalités de terrain.
+
+---
+
+## 📄 Licence
+
+Ce projet est open-source et disponible sous licence libre. 
 
 ---
 
 ## 👤 Auteur
 
-Développé par **Idrissa Sall** ([@idealj24-max](https://github.com/idealj24-max))
+Développé avec passion et résilience sur mobile par **Idrissa Sall** (`@idealj24-max`).
