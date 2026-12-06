@@ -48,9 +48,48 @@
         <!-- Boutons Flottants toujours accessibles à droite -->
         <div class="map-controls-floating">
             <button id="locate-me-btn" class="float-btn" title="Ma position GPS">📍</button>
+            <button id="compass-toggle-btn" class="float-btn compass-float-btn" title="Boussole & GPS Hors-Ligne">🧭</button>
             <button id="toggle-globe-btn" class="float-btn" title="Globe 3D / Vue Rue">🌐</button>
             <button id="pitch-3d-btn" class="float-btn" title="Inclinaison 3D">📐</button>
             <button id="street-view-btn" class="float-btn street-btn" title="Mode Piéton 3D 1ère Personne">🚶‍♂️</button>
+        </div>
+
+        <!-- Panneau Navigation GPS Hors-Ligne & Boussole Tactique -->
+        <div id="offline-compass-panel" class="hidden">
+            <div class="compass-header">
+                <span>🧭 GPS Hors-Ligne & Boussole</span>
+                <button id="close-compass-btn" class="mini-btn">✕</button>
+            </div>
+
+            <div class="compass-main-row">
+                <!-- Cadran Boussole -->
+                <div class="compass-dial-wrapper">
+                    <div id="compass-rose" class="compass-rose">
+                        <span class="dir-n">N</span>
+                        <span class="dir-e">E</span>
+                        <span class="dir-s">S</span>
+                        <span class="dir-w">O</span>
+                    </div>
+                    <div id="compass-target-arrow" class="compass-target-arrow">▲</div>
+                    <div class="compass-center-dot"></div>
+                </div>
+
+                <!-- Télémétrie Hors-Ligne -->
+                <div class="compass-telemetry">
+                    <div class="tel-target-name" id="offline-target-label">Aucun point sélectionné</div>
+                    <div class="tel-metrics">
+                        <span id="offline-distance-val">-- m</span> • <span id="offline-bearing-val">Cap --°</span>
+                    </div>
+                    <div class="tel-coords" id="offline-live-coords">GPS : En attente...</div>
+                    <div class="offline-save-actions">
+                        <button id="save-current-gps-btn" class="cyber-btn small">📌 Sauver Ma Position</button>
+                        <button id="save-center-gps-btn" class="mini-btn">🎯 Sauver Viseur</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Liste des points GPS enregistrés hors-ligne -->
+            <div id="saved-waypoints-list" class="waypoints-list"></div>
         </div>
 
         <!-- Contrôles d'Immersion Street View 3D (1ère personne) -->
@@ -78,7 +117,7 @@
             <div id="route-info-text" class="route-metrics">Calcul de l'itinéraire en cours...</div>
         </div>
 
-        <!-- Fenêtre Transparente des Résultats du Scan IA (Masquée par défaut, s'affiche au clic sur Scan) -->
+        <!-- Fenêtre Transparente des Résultats du Scan IA -->
         <div id="scan-result-overlay" class="hidden">
             <div class="scan-overlay-header">
                 <span>📡 Diagnostic Radar & Superintelligence</span>
@@ -91,7 +130,7 @@
             </div>
         </div>
 
-        <!-- Barre d'action compacte en bas (Laisse toute la carte visible) -->
+        <!-- Barre d'action compacte en bas -->
         <div id="compact-action-bar">
             <span class="hint-text">Appuie sur la carte pour un itinéraire GPS</span>
             <button id="scan-btn" class="cyber-btn">📡 Activer le Scan</button>
