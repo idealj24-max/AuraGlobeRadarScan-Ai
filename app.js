@@ -245,7 +245,7 @@ function locateUser(zoomLevel = 16.5, pitchLevel = 55) {
 locateMeBtn.addEventListener('click', () => locateUser(16.5, 55));
 
 
-// --- NAVIGATION GPS 100% HORS-LIGNE & BOUSSOLE TACTIQUE (🧭) ---
+// --- NAVIGATION HORS-LIGNE & BOUSSOLE TACTIQUE (🧭) ---
 const compassToggleBtn = document.getElementById('compass-toggle-btn');
 const closeCompassBtn = document.getElementById('close-compass-btn');
 const compassRose = document.getElementById('compass-rose');
@@ -491,7 +491,7 @@ saveCenterGpsBtn.addEventListener('click', () => {
 });
 
 
-// --- CALCUL D'ITINERAIRE GPS REEL OU CAP DIRECT HORS-ROUTE ---
+// --- CALCUL ITINERAIRE & CAP DIRECT ---
 const routeDestName = document.getElementById('route-dest-name');
 const routeInfoText = document.getElementById('route-info-text');
 const closeRouteBtn = document.getElementById('close-route-btn');
@@ -504,14 +504,8 @@ async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', plac
     gpsRouteCard.classList.remove('hidden');
     routeInfoText.textContent = "Localisation et calcul en cours...";
 
-    // Recentrage immédiat sur la position exacte recherchée
     if (focusDestination) {
-        map.flyTo({
-            center: endLngLat,
-            zoom: 14.5,
-            pitch: 45,
-            speed: 1.4
-        });
+        map.flyTo({ center: endLngLat, zoom: 15.5, pitch: 45, speed: 1.4 });
     }
 
     const profile = mode === 'cycling' ? 'bike' : mode === 'walking' ? 'foot' : 'car';
@@ -540,14 +534,10 @@ async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', plac
                 map.fitBounds(bounds, { padding: 75, maxZoom: 16 });
             }
         } else {
-            // Aucune route disponible : trace une ligne directe cyan jusqu'au point exact
             if (map.getSource('gps-route-source')) {
                 map.getSource('gps-route-source').setData({
                     type: 'Feature',
-                    geometry: {
-                        type: 'LineString',
-                        coordinates: [startLngLat, endLngLat]
-                    }
+                    geometry: { type: 'LineString', coordinates: [startLngLat, endLngLat] }
                 });
             }
             const directDist = computeHaversineMeters(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]);
@@ -558,10 +548,7 @@ async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', plac
         if (map.getSource('gps-route-source')) {
             map.getSource('gps-route-source').setData({
                 type: 'Feature',
-                geometry: {
-                    type: 'LineString',
-                    coordinates: [startLngLat, endLngLat]
-                }
+                geometry: { type: 'LineString', coordinates: [startLngLat, endLngLat] }
             });
         }
         const directDist = computeHaversineMeters(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]);
@@ -574,6 +561,12 @@ map.on('click', (e) => {
     const clickedLngLat = [e.lngLat.lng, e.lngLat.lat];
     if (destMarker) destMarker.remove();
     destMarker = createMapMarker(clickedLngLat[0], clickedLngLat[1], 'poi', "🏁 Destination choisie");
+    
+    // Propose d'enregistrer le point cliqué directement dans les waypoints hors-ligne
+    if (confirm(`Enregistrer ce point (${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}) dans vos waypoints hors-ligne ?`)) {
+        saveNewWaypoint(clickedLngLat[0], clickedLngLat[1], `Point Carte (${e.lngLat.lat.toFixed(2)}, ${e.lngLat.lng.toFixed(2)})`);
+    }
+
     calculateRealRoute(userCoords, clickedLngLat, currentTransportMode, "Point", false);
 });
 
@@ -597,7 +590,7 @@ closeRouteBtn.addEventListener('click', () => {
 });
 
 
-// --- RECHERCHE DE LIEUX OU COORDONNEES EXACTES ---
+// --- RECHERCHE PAR NOM OU COORDONNÉES GPS DIRECTES ---
 const mapSearchInput = document.getElementById('map-search-input');
 const searchGoBtn = document.getElementById('search-go-btn');
 
@@ -605,7 +598,7 @@ async function searchLocation(query) {
     if (!query) return;
     searchGoBtn.textContent = "...";
 
-    // 1. Vérifie si l'utilisateur a écrit des coordonnées GPS directes (ex: "22.7344, -12.4714")
+    // 1. Saisie directe de coordonnées (ex: 25.3823, -6.0994)
     const coordMatch = query.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (coordMatch) {
         const lat = parseFloat(coordMatch[1]);
@@ -615,12 +608,16 @@ async function searchLocation(query) {
             destMarker = createMapMarker(lng, lat, 'poi', `🎯 Coordonnées exactes\n(${lat.toFixed(5)}, ${lng.toFixed(5)})`);
             destMarker.togglePopup();
             await calculateRealRoute(userCoords, [lng, lat], currentTransportMode, "Coordonnées GPS", true);
+            
+            if (confirm(`Voulez-vous enregistrer ce point (${lat.toFixed(4)}, ${lng.toFixed(4)}) dans vos waypoints hors-ligne ?`)) {
+                saveNewWaypoint(lng, lat, `GPS (${lat.toFixed(2)}, ${lng.toFixed(2)})`);
+            }
             searchGoBtn.textContent = "Go";
             return;
         }
     }
 
-    // 2. Recherche par nom de ville, quartier, lieu-dit via Nominatim
+    // 2. Recherche par nom (Nominatim)
     try {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
         const data = await res.json();
@@ -633,13 +630,12 @@ async function searchLocation(query) {
             destMarker = createMapMarker(lng, lat, 'poi', `📍 ${data[0].display_name}`);
             destMarker.togglePopup();
 
-            // Centre la caméra sur le lieu trouvé même s'il n'y a pas de route
             await calculateRealRoute(userCoords, [lng, lat], currentTransportMode, shortName, true);
         } else {
-            alert("Lieu introuvable. Essayez un autre nom ou entrez des coordonnées (ex: 22.7344, -12.4714).");
+            alert("Lieu introuvable. Entrez des coordonnées GPS (ex: 25.3823, -6.0994).");
         }
     } catch (e) {
-        alert("Sans connexion internet : entrez directement des coordonnées (ex: 22.7344, -12.4714) ou utilisez la Boussole 🧭.");
+        alert("Hors-ligne : entrez directement vos coordonnées GPS (ex: 25.3823, -6.0994).");
     }
     searchGoBtn.textContent = "Go";
 }
@@ -648,7 +644,7 @@ searchGoBtn.addEventListener('click', () => searchLocation(mapSearchInput.value.
 mapSearchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') searchLocation(mapSearchInput.value.trim()); });
 
 
-// --- MODE STREET VIEW 3D PIETON (1ERE PERSONNE INTERACTIVE) ---
+// --- STREET VIEW 3D ---
 const streetViewBtn = document.getElementById('street-view-btn');
 const walkForwardBtn = document.getElementById('walk-forward-btn');
 const walkLeftBtn = document.getElementById('walk-left-btn');
@@ -663,12 +659,7 @@ streetViewBtn.addEventListener('click', () => {
     const currentCenter = map.getCenter();
     const targetCenter = userMarker ? userCoords : [currentCenter.lng, currentCenter.lat];
 
-    map.flyTo({
-        center: targetCenter,
-        zoom: 18.2,
-        pitch: 78,
-        speed: 1.5
-    });
+    map.flyTo({ center: targetCenter, zoom: 18.2, pitch: 78, speed: 1.5 });
 });
 
 walkForwardBtn.addEventListener('click', () => {
@@ -680,18 +671,13 @@ walkForwardBtn.addEventListener('click', () => {
     map.easeTo({ center: [newLng, newLat], duration: 500 });
 });
 
-walkLeftBtn.addEventListener('click', () => {
-    map.easeTo({ bearing: map.getBearing() - 35, duration: 400 });
-});
-
-walkRightBtn.addEventListener('click', () => {
-    map.easeTo({ bearing: map.getBearing() + 35, duration: 400 });
-});
-
+walkLeftBtn.addEventListener('click', () => { map.easeTo({ bearing: map.getBearing() - 35, duration: 400 }); });
+walkRightBtn.addEventListener('click', () => { map.easeTo({ bearing: map.getBearing() + 35, duration: 400 }); });
 exitStreetBtn.addEventListener('click', () => {
     streetWalkControls.classList.add('hidden');
     map.flyTo({ zoom: 16, pitch: 45, speed: 1.2 });
 });
+
 
 // --- GLOBE 3D / INCLINAISON ---
 const toggleGlobeBtn = document.getElementById('toggle-globe-btn');
@@ -708,7 +694,7 @@ pitch3dBtn.addEventListener('click', () => {
 });
 
 
-// --- RADAR ENVIRONNEMENTAL AI ---
+// --- RADAR AI ---
 const scanBtn = document.getElementById('scan-btn');
 const closeScanOverlay = document.getElementById('close-scan-overlay');
 const radarConsole = document.getElementById('radar-console');
@@ -722,7 +708,7 @@ apiKeyBtn.addEventListener('click', () => {
     const newKey = prompt("Clé API Google Gemini (AIzaSy...) :", current);
     if (newKey !== null) {
         localStorage.setItem(API_KEY_STORAGE_KEY, newKey.trim());
-        alert(newKey.trim() ? "Clé API enregistrée !" : "Clé API effacée (Mode autonome activé).");
+        alert(newKey.trim() ? "Clé API enregistrée !" : "Clé API effacée (Mode autonome).");
     }
 });
 
@@ -760,7 +746,7 @@ scanBtn.addEventListener('click', async () => {
     scanBtn.textContent = "Scan...";
     radarSweepOverlay.classList.remove('hidden');
     scanResultOverlay.classList.remove('hidden');
-    radarConsole.innerHTML = `> Cartographie des terminaux BLE/Wi-Fi/IoT dans un rayon de 500m...`;
+    radarConsole.innerHTML = `> Cartographie des terminaux BLE/Wi-Fi/IoT (500m)...`;
     aiResponse.textContent = "Interrogation de gemini-3.6-flash...";
 
     const center = map.getCenter();
@@ -777,11 +763,11 @@ scanBtn.addEventListener('click', async () => {
     signalCountEl.textContent = `${totalSignals} actifs`;
     radarConsole.innerHTML = `
         > Coordonnées : ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}<br>
-        > ${totalSignals} appareils cartographiés (500m) • Hash : #${zoneHash}
+        > ${totalSignals} appareils cartographiés • Hash : #${zoneHash}
     `;
 
-    const fallback = `Zone #${zoneHash} : ${totalSignals} terminaux mobiles et capteurs IoT cartographiés en direct. Liaisons télémétriques stables.`;
-    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} appareils détectés et cartographiés sur le radar, hash SHA-256 #${zoneHash}. Donne une analyse tactique en français (2 phrases).`;
+    const fallback = `Zone #${zoneHash} : ${totalSignals} terminaux mobiles et capteurs IoT cartographiés en direct.`;
+    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} appareils détectés, hash #${zoneHash}. Analyse tactique (2 phrases).`;
 
     aiResponse.textContent = await askGeminiSuperintelligence(prompt, fallback);
 
@@ -809,7 +795,7 @@ arToggleBtn.addEventListener('click', async () => {
             arCameraFeed.style.display = 'block';
             document.body.classList.add('ar-active');
             arToggleBtn.classList.add('active');
-        } catch (e) { alert("Caméra inaccessible ou permission refusée."); }
+        } catch (e) { alert("Caméra inaccessible."); }
     } else {
         arStream.getTracks().forEach(t => t.stop());
         arStream = null;
@@ -846,14 +832,11 @@ function appendSystemMessage(text) {
 function appendChatMessage(sender, text, isSent) {
     const div = document.createElement('div');
     div.className = isSent ? 'msg-sent' : 'msg-received';
-
     const senderEl = document.createElement('strong');
     senderEl.style.cssText = 'font-size:0.68rem; opacity:0.8; display:block;';
     senderEl.textContent = sender;
-
     const bodyEl = document.createElement('span');
     bodyEl.textContent = text;
-
     div.appendChild(senderEl);
     div.appendChild(bodyEl);
     chatMessages.appendChild(div);
@@ -915,7 +898,7 @@ function sendPeerMessage() {
     const text = chatInput.value.trim();
     if (!text) return;
     if (activeConnections.length === 0) {
-        appendSystemMessage("Aucun pair connecté. Partage ton ID pour discuter.");
+        appendSystemMessage("Aucun pair connecté.");
         return;
     }
     activeConnections.forEach(conn => { if (conn.open) conn.send(text); });
@@ -927,7 +910,7 @@ sendMsgBtn.addEventListener('click', sendPeerMessage);
 chatInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendPeerMessage(); });
 
 
-// --- NAVIGATION INFERIEURE ---
+// --- NAVIGATION INFÉRIEURE ---
 const closeMeshBtn = document.getElementById('close-mesh-btn');
 
 navItems.forEach(item => {
