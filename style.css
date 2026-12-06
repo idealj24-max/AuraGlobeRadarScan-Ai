@@ -37,8 +37,33 @@ body {
     display: none;
 }
 
+/* Bouton déclencheur photo AR */
+#ar-capture-btn {
+    position: fixed;
+    bottom: 85px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #ffffff 0%, #00f3ff 100%);
+    border: 4px solid rgba(10, 15, 30, 0.85);
+    font-size: 1.8rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 40;
+    box-shadow: 0 0 24px rgba(0, 243, 255, 0.8);
+    transition: transform 0.1s ease;
+}
+
+#ar-capture-btn:active {
+    transform: translateX(-50%) scale(0.9);
+}
+
 body.ar-active #map {
-    opacity: 0.45;
+    opacity: 0.35;
 }
 
 .hidden {
@@ -222,7 +247,6 @@ body.ar-active #map {
     transform: scale(0.92);
 }
 
-/* Panneau Navigation GPS Hors-Ligne & Boussole */
 #offline-compass-panel {
     position: absolute;
     bottom: 112px;
@@ -570,7 +594,6 @@ body.ar-active #map {
     font-size: 0.72rem;
 }
 
-/* Marqueurs sur la carte */
 .radar-node-marker {
     width: 14px;
     height: 14px;
