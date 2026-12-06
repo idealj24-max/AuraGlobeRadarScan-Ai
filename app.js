@@ -41,10 +41,33 @@ let userCoords = [-15.9582, 18.0735];
 let destCoords = null;
 let currentTransportMode = 'driving';
 
+// --- GESTION CENTRALISÉE DES PANNEAUX (Évite tout chevauchement) ---
+const streetWalkControls = document.getElementById('street-walk-controls');
+const gpsRouteCard = document.getElementById('gps-route-card');
+const scanResultOverlay = document.getElementById('scan-result-overlay');
+const meshPanel = document.getElementById('mesh-panel');
+const navItems = document.querySelectorAll('.nav-item');
+
+function setActiveNavTab(tabName) {
+    navItems.forEach(nav => {
+        if (nav.getAttribute('data-tab') === tabName) {
+            nav.classList.add('active');
+        } else {
+            nav.classList.remove('active');
+        }
+    });
+}
+
+function hideAllFloatingPanels() {
+    streetWalkControls.classList.add('hidden');
+    gpsRouteCard.classList.add('hidden');
+    scanResultOverlay.classList.add('hidden');
+    meshPanel.classList.add('hidden');
+}
+
 map.on('style.load', () => {
     try { map.setProjection({ type: 'globe' }); } catch (e) {}
 
-    // Source GeoJSON pour le tracé d'itinéraire GPS réel sur les routes
     map.addSource('gps-route-source', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -73,9 +96,10 @@ function createMapMarker(lng, lat, type = 'node', popupText = '') {
 
     const marker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
     if (popupText) {
-        marker.setPopup(new maplibregl.Popup({ offset: 15 }).setHTML(
-            `<div style="color:#05050a; font-size:12px; font-weight:600;">${popupText}</div>`
-        ));
+        const popupDiv = document.createElement('div');
+        popupDiv.style.cssText = 'color:#05050a; font-size:12px; font-weight:600;';
+        popupDiv.textContent = popupText;
+        marker.setPopup(new maplibregl.Popup({ offset: 15 }).setDOMContent(popupDiv));
     }
     return marker;
 }
@@ -84,7 +108,8 @@ function addInitialPOIs() {
     const places = [
         { lng: -15.9785, lat: 18.0850, label: "🏥 Hôpital National de Nouakchott" },
         { lng: -15.9650, lat: 18.0730, label: "🏨 Hôtel Monotel Dar El Barka" },
-        { lng: -15.9820, lat: 18.0910, label: "🛒 Supermarché Capital" }
+        { lng: -15.9820, lat: 18.0910, label: "🛒 Supermarché Capital" },
+        { lng: -12.4714, lat: 22.7344, label: "⛏️ Pôle Minier & Industriel de Zouérate" }
     ];
     places.forEach(p => createMapMarker(p.lng, p.lat, 'poi', p.label));
 }
@@ -94,7 +119,7 @@ function addInitialPOIs() {
 const locateMeBtn = document.getElementById('locate-me-btn');
 
 function locateUser(zoomLevel = 16.5, pitchLevel = 55) {
-    if (!navigator.geolocation) return alert("GPS non disponible.");
+    if (!navigator.geolocation) return alert("GPS non disponible sur cet appareil.");
     locateMeBtn.textContent = "⏳";
     navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -102,7 +127,7 @@ function locateUser(zoomLevel = 16.5, pitchLevel = 55) {
             const lat = pos.coords.latitude;
             userCoords = [lng, lat];
             if (userMarker) userMarker.remove();
-            userMarker = createMapMarker(lng, lat, 'user', `📍 Ma Position Réelle<br>${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+            userMarker = createMapMarker(lng, lat, 'user', `📍 Ma Position (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
             map.flyTo({ center: [lng, lat], zoom: zoomLevel, pitch: pitchLevel, speed: 1.4 });
             locateMeBtn.textContent = "📍";
         },
@@ -118,18 +143,18 @@ locateMeBtn.addEventListener('click', () => locateUser(16.5, 55));
 
 
 // --- CALCUL D'ITINERAIRE GPS REEL (VOITURE, VELO, PIETON) ---
-const gpsRouteCard = document.getElementById('gps-route-card');
 const routeDestName = document.getElementById('route-dest-name');
 const routeInfoText = document.getElementById('route-info-text');
 const closeRouteBtn = document.getElementById('close-route-btn');
 
 async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', placeTitle = "Point sélectionné") {
+    hideAllFloatingPanels();
+    setActiveNavTab('globe');
     destCoords = endLngLat;
     routeDestName.textContent = placeTitle;
     gpsRouteCard.classList.remove('hidden');
     routeInfoText.textContent = "Calcul de la route réelle...";
 
-    // Utilisation de l'API publique OSRM pour le tracé réel des routes
     const profile = mode === 'cycling' ? 'bike' : mode === 'walking' ? 'foot' : 'car';
     const url = `https://router.project-osrm.org/route/v1/${profile}/${startLngLat[0]},${startLngLat[1]};${endLngLat[0]},${endLngLat[1]}?overview=full&geometries=geojson`;
 
@@ -141,26 +166,26 @@ async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', plac
             const distKm = (route.distance / 1000).toFixed(2);
             const durMin = Math.round(route.duration / 60);
 
-            map.getSource('gps-route-source').setData({
-                type: 'Feature',
-                geometry: route.geometry
-            });
+            if (map.getSource('gps-route-source')) {
+                map.getSource('gps-route-source').setData({
+                    type: 'Feature',
+                    geometry: route.geometry
+                });
+            }
 
             const modeLabel = mode === 'cycling' ? '🚲 Vélo' : mode === 'walking' ? '🚶 Piéton' : '🚗 Voiture';
             routeInfoText.textContent = `${modeLabel} : ${distKm} km • Environ ${durMin} min`;
 
-            // Ajuster la caméra pour voir tout le trajet
             const bounds = new maplibregl.LngLatBounds(startLngLat, startLngLat).extend(endLngLat);
-            map.fitBounds(bounds, { padding: 70, maxZoom: 16 });
+            map.fitBounds(bounds, { padding: 75, maxZoom: 16 });
         } else {
             routeInfoText.textContent = "Aucun itinéraire routier direct trouvé.";
         }
     } catch (e) {
-        routeInfoText.textContent = "Erreur lors du calcul de l'itinéraire.";
+        routeInfoText.textContent = "Mode hors-ligne : itinéraire routier indisponible.";
     }
 }
 
-// Cliquer n'importe où sur la carte déclenche un itinéraire GPS depuis ta position
 map.on('click', (e) => {
     const clickedLngLat = [e.lngLat.lng, e.lngLat.lat];
     if (destMarker) destMarker.remove();
@@ -182,7 +207,9 @@ document.querySelectorAll('.transport-btn').forEach(btn => {
 closeRouteBtn.addEventListener('click', () => {
     gpsRouteCard.classList.add('hidden');
     if (destMarker) destMarker.remove();
-    map.getSource('gps-route-source').setData({ type: 'FeatureCollection', features: [] });
+    if (map.getSource('gps-route-source')) {
+        map.getSource('gps-route-source').setData({ type: 'FeatureCollection', features: [] });
+    }
 });
 
 
@@ -206,7 +233,7 @@ async function searchLocation(query) {
             alert("Lieu introuvable.");
         }
     } catch (e) {
-        alert("Erreur de recherche.");
+        alert("Erreur de recherche réseau.");
     }
     searchGoBtn.textContent = "Go";
 }
@@ -217,27 +244,26 @@ mapSearchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sear
 
 // --- MODE STREET VIEW 3D PIETON (1ERE PERSONNE INTERACTIVE) ---
 const streetViewBtn = document.getElementById('street-view-btn');
-const streetWalkControls = document.getElementById('street-walk-controls');
 const walkForwardBtn = document.getElementById('walk-forward-btn');
 const walkLeftBtn = document.getElementById('walk-left-btn');
 const walkRightBtn = document.getElementById('walk-right-btn');
 const exitStreetBtn = document.getElementById('exit-street-btn');
 
 streetViewBtn.addEventListener('click', () => {
+    hideAllFloatingPanels();
+    setActiveNavTab('globe');
     streetWalkControls.classList.remove('hidden');
-    gpsRouteCard.classList.add('hidden');
     map.flyTo({
         center: userCoords,
         zoom: 19.2,
-        pitch: 82, // Vision horizontale immersive à hauteur de rue
+        pitch: 82,
         speed: 1.5
     });
 });
 
-// Avancer pas-à-pas dans la rue selon l'orientation de la caméra
 walkForwardBtn.addEventListener('click', () => {
     const bearingRad = (map.getBearing() * Math.PI) / 180;
-    const step = 0.00025; // ~25 mètres par pas
+    const step = 0.00025;
     const center = map.getCenter();
     const newLng = center.lng + Math.sin(bearingRad) * step;
     const newLat = center.lat + Math.cos(bearingRad) * step;
@@ -274,7 +300,6 @@ pitch3dBtn.addEventListener('click', () => {
 
 // --- RADAR ENVIRONNEMENTAL AI (FENETRE TRANSPARENTE AU CLIC) ---
 const scanBtn = document.getElementById('scan-btn');
-const scanResultOverlay = document.getElementById('scan-result-overlay');
 const closeScanOverlay = document.getElementById('close-scan-overlay');
 const radarConsole = document.getElementById('radar-console');
 const aiResponse = document.getElementById('ai-response');
@@ -285,9 +310,9 @@ const apiKeyBtn = document.getElementById('api-key-btn');
 apiKeyBtn.addEventListener('click', () => {
     const current = localStorage.getItem(API_KEY_STORAGE_KEY) || "";
     const newKey = prompt("Clé API Google Gemini (AIzaSy...) :", current);
-    if (newKey !== null && newKey.trim() !== "") {
+    if (newKey !== null) {
         localStorage.setItem(API_KEY_STORAGE_KEY, newKey.trim());
-        alert("Clé API enregistrée !");
+        alert(newKey.trim() ? "Clé API enregistrée !" : "Clé API effacée (Mode autonome activé).");
     }
 });
 
@@ -319,10 +344,12 @@ async function sha256Hash(message) {
 }
 
 scanBtn.addEventListener('click', async () => {
+    hideAllFloatingPanels();
+    setActiveNavTab('radar');
     scanBtn.disabled = true;
     scanBtn.textContent = "Scan...";
     radarSweepOverlay.classList.remove('hidden');
-    scanResultOverlay.classList.remove('hidden'); // Affiche la fenêtre transparente seulement au clic
+    scanResultOverlay.classList.remove('hidden');
     radarConsole.innerHTML = `> Analyse des signaux BLE/Wi-Fi/IoT et trafic local...`;
     aiResponse.textContent = "Interrogation de gemini-3.6-flash...";
 
@@ -348,6 +375,7 @@ scanBtn.addEventListener('click', async () => {
 
 closeScanOverlay.addEventListener('click', () => {
     scanResultOverlay.classList.add('hidden');
+    setActiveNavTab('globe');
 });
 
 
@@ -363,17 +391,19 @@ arToggleBtn.addEventListener('click', async () => {
             arCameraFeed.srcObject = arStream;
             arCameraFeed.style.display = 'block';
             document.body.classList.add('ar-active');
-        } catch (e) { alert("Caméra inaccessible."); }
+            arToggleBtn.classList.add('active');
+        } catch (e) { alert("Caméra inaccessible ou permission refusée."); }
     } else {
         arStream.getTracks().forEach(t => t.stop());
         arStream = null;
         arCameraFeed.style.display = 'none';
         document.body.classList.remove('ar-active');
+        arToggleBtn.classList.remove('active');
     }
 });
 
 
-// --- MESH P2P ---
+// --- MESH P2P (SÉCURISÉ CONTRE XSS) ---
 const myPeerIdEl = document.getElementById('my-peer-id');
 const copyIdBtn = document.getElementById('copy-id-btn');
 const shareLinkBtn = document.getElementById('share-link-btn');
@@ -399,7 +429,16 @@ function appendSystemMessage(text) {
 function appendChatMessage(sender, text, isSent) {
     const div = document.createElement('div');
     div.className = isSent ? 'msg-sent' : 'msg-received';
-    div.innerHTML = `<strong style="font-size:0.68rem; opacity:0.8; display:block;">${sender}</strong>${text}`;
+
+    const senderEl = document.createElement('strong');
+    senderEl.style.cssText = 'font-size:0.68rem; opacity:0.8; display:block;';
+    senderEl.textContent = sender;
+
+    const bodyEl = document.createElement('span');
+    bodyEl.textContent = text;
+
+    div.appendChild(senderEl);
+    div.appendChild(bodyEl);
     chatMessages.appendChild(div);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -410,7 +449,7 @@ function setupConnection(conn) {
         appendSystemMessage(`🔗 Connecté à ${conn.peer}`);
         p2pStatusText.textContent = `${activeConnections.length} Pair`;
     });
-    conn.on('data', (data) => appendChatMessage(conn.peer, data, false));
+    conn.on('data', (data) => appendChatMessage(conn.peer, String(data), false));
     conn.on('close', () => {
         appendSystemMessage(`⚠️ Déconnecté de ${conn.peer}`);
         activeConnections = activeConnections.filter(c => c !== conn);
@@ -457,7 +496,11 @@ connectPeerBtn.addEventListener('click', () => {
 
 function sendPeerMessage() {
     const text = chatInput.value.trim();
-    if (!text || activeConnections.length === 0) return;
+    if (!text) return;
+    if (activeConnections.length === 0) {
+        appendSystemMessage("Aucun pair connecté. Partage ton ID pour discuter.");
+        return;
+    }
     activeConnections.forEach(conn => { if (conn.open) conn.send(text); });
     appendChatMessage("Moi", text, true);
     chatInput.value = "";
@@ -468,25 +511,24 @@ chatInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendPeerM
 
 
 // --- NAVIGATION INFERIEURE ---
-const navItems = document.querySelectorAll('.nav-item');
-const meshPanel = document.getElementById('mesh-panel');
 const closeMeshBtn = document.getElementById('close-mesh-btn');
 
 navItems.forEach(item => {
     item.addEventListener('click', () => {
-        navItems.forEach(nav => nav.classList.remove('active'));
-        item.classList.add('active');
         const tab = item.getAttribute('data-tab');
+        setActiveNavTab(tab);
         if (tab === 'globe') {
-            meshPanel.classList.add('hidden');
-            scanResultOverlay.classList.add('hidden');
+            hideAllFloatingPanels();
         } else if (tab === 'radar') {
-            meshPanel.classList.add('hidden');
             scanBtn.click();
         } else if (tab === 'mesh') {
+            hideAllFloatingPanels();
             meshPanel.classList.remove('hidden');
         }
     });
 });
 
-closeMeshBtn.addEventListener('click', () => meshPanel.classList.add('hidden'));
+closeMeshBtn.addEventListener('click', () => {
+    meshPanel.classList.add('hidden');
+    setActiveNavTab('globe');
+});
