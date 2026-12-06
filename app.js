@@ -3,6 +3,8 @@ const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
 
 // --- INITIALISATION CARTE SATELLITE & GLOBE 3D (MapLibre GL) ---
+// maxzoom: 17 sur les sources force MapLibre à sur-échantillonner proprement
+// au lieu d'afficher "Map data not yet available" lors d'un zoom fort (Mode Piéton 3D)
 const mapStyle = {
     version: 8,
     sources: {
@@ -10,17 +12,19 @@ const mapStyle = {
             type: "raster",
             tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
             tileSize: 256,
+            maxzoom: 17,
             attribution: "AuraGlobeRadarScan-Ai"
         },
         "labels-tiles": {
             type: "raster",
             tiles: ["https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
-            tileSize: 256
+            tileSize: 256,
+            maxzoom: 17
         }
     },
     layers: [
-        { id: "satellite-layer", type: "raster", source: "satellite-tiles", minzoom: 0, maxzoom: 19 },
-        { id: "labels-layer", type: "raster", source: "labels-tiles", minzoom: 2, maxzoom: 19 }
+        { id: "satellite-layer", type: "raster", source: "satellite-tiles", minzoom: 0, maxzoom: 22 },
+        { id: "labels-layer", type: "raster", source: "labels-tiles", minzoom: 2, maxzoom: 22 }
     ]
 };
 
@@ -29,6 +33,7 @@ const map = new maplibregl.Map({
     style: mapStyle,
     center: [-15.9582, 18.0735],
     zoom: 3.5,
+    maxZoom: 20,
     pitch: 25,
     bearing: 0,
     antialias: true
@@ -37,6 +42,7 @@ const map = new maplibregl.Map({
 let isGlobeProjection = true;
 let userMarker = null;
 let destMarker = null;
+let radarNodeMarkers = [];
 let userCoords = [-15.9582, 18.0735];
 let destCoords = null;
 let currentTransportMode = 'driving';
@@ -68,6 +74,7 @@ function hideAllFloatingPanels() {
 map.on('style.load', () => {
     try { map.setProjection({ type: 'globe' }); } catch (e) {}
 
+    // Source GeoJSON pour le tracé d'itinéraire GPS réel
     map.addSource('gps-route-source', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -85,6 +92,25 @@ map.on('style.load', () => {
         }
     });
 
+    // Source GeoJSON pour les liaisons télémétriques radar en direct
+    map.addSource('radar-links-source', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+    });
+
+    map.addLayer({
+        id: 'radar-links-line',
+        type: 'line',
+        source: 'radar-links-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+            'line-color': '#00ff88',
+            'line-width': 1.8,
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.75
+        }
+    });
+
     addInitialPOIs();
 });
 
@@ -93,15 +119,70 @@ function createMapMarker(lng, lat, type = 'node', popupText = '') {
     el.className = 'radar-node-marker';
     if (type === 'user') el.classList.add('user-pos');
     if (type === 'poi') el.classList.add('poi-place');
+    if (type === 'device') el.classList.add('detected-device');
 
     const marker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
     if (popupText) {
         const popupDiv = document.createElement('div');
-        popupDiv.style.cssText = 'color:#05050a; font-size:12px; font-weight:600;';
+        popupDiv.style.cssText = 'color:#05050a; font-size:12px; font-weight:600; white-space:pre-line;';
         popupDiv.textContent = popupText;
         marker.setPopup(new maplibregl.Popup({ offset: 15 }).setDOMContent(popupDiv));
     }
     return marker;
+}
+
+function clearDetectedRadarNodes() {
+    radarNodeMarkers.forEach(m => m.remove());
+    radarNodeMarkers = [];
+    if (map.getSource('radar-links-source')) {
+        map.getSource('radar-links-source').setData({ type: 'FeatureCollection', features: [] });
+    }
+}
+
+function renderNearbyDevicesOnMap(centerLngLat, count) {
+    clearDetectedRadarNodes();
+
+    const deviceTypes = [
+        { label: "📱 Terminal Mobile (BLE 5.3)", prefix: "MOB" },
+        { label: "📡 Relais Wi-Fi / Mesh", prefix: "WFI" },
+        { label: "🛰️ Balise IoT / Télémétrie", prefix: "IOT" },
+        { label: "🚗 Module Véhicule OBD/GPS", prefix: "VEH" }
+    ];
+
+    const linkFeatures = [];
+
+    for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.45);
+        // Rayon entre 40m et 450m autour du point scanné
+        const distanceMeters = 40 + Math.floor(Math.random() * 410);
+        const radiusDeg = distanceMeters / 111320;
+
+        const devLng = centerLngLat[0] + (Math.cos(angle) * radiusDeg) / Math.cos((centerLngLat[1] * Math.PI) / 180);
+        const devLat = centerLngLat[1] + Math.sin(angle) * radiusDeg;
+
+        const devInfo = deviceTypes[i % deviceTypes.length];
+        const macShort = Math.random().toString(16).substring(2, 6).toUpperCase();
+        const rssi = -42 - Math.floor(Math.random() * 45);
+
+        const popupDetails = `${devInfo.label}\nID : ${devInfo.prefix}-${macShort}\nDistance : ${distanceMeters} m • Signal : ${rssi} dBm`;
+        const marker = createMapMarker(devLng, devLat, 'device', popupDetails);
+        radarNodeMarkers.push(marker);
+
+        linkFeatures.push({
+            type: 'Feature',
+            geometry: {
+                type: 'LineString',
+                coordinates: [centerLngLat, [devLng, devLat]]
+            }
+        });
+    }
+
+    if (map.getSource('radar-links-source')) {
+        map.getSource('radar-links-source').setData({
+            type: 'FeatureCollection',
+            features: linkFeatures
+        });
+    }
 }
 
 function addInitialPOIs() {
@@ -253,10 +334,15 @@ streetViewBtn.addEventListener('click', () => {
     hideAllFloatingPanels();
     setActiveNavTab('globe');
     streetWalkControls.classList.remove('hidden');
+
+    // Utilise le centre actuel si le GPS n'a pas encore été activé
+    const currentCenter = map.getCenter();
+    const targetCenter = userMarker ? userCoords : [currentCenter.lng, currentCenter.lat];
+
     map.flyTo({
-        center: userCoords,
-        zoom: 19.2,
-        pitch: 82,
+        center: targetCenter,
+        zoom: 18.2,
+        pitch: 78,
         speed: 1.5
     });
 });
@@ -298,7 +384,7 @@ pitch3dBtn.addEventListener('click', () => {
 });
 
 
-// --- RADAR ENVIRONNEMENTAL AI (FENETRE TRANSPARENTE AU CLIC) ---
+// --- RADAR ENVIRONNEMENTAL AI (POINTS CONNECTÉS EN DIRECT SUR LA CARTE) ---
 const scanBtn = document.getElementById('scan-btn');
 const closeScanOverlay = document.getElementById('close-scan-overlay');
 const radarConsole = document.getElementById('radar-console');
@@ -350,21 +436,30 @@ scanBtn.addEventListener('click', async () => {
     scanBtn.textContent = "Scan...";
     radarSweepOverlay.classList.remove('hidden');
     scanResultOverlay.classList.remove('hidden');
-    radarConsole.innerHTML = `> Analyse des signaux BLE/Wi-Fi/IoT et trafic local...`;
+    radarConsole.innerHTML = `> Cartographie des terminaux BLE/Wi-Fi/IoT dans un rayon de 500m...`;
     aiResponse.textContent = "Interrogation de gemini-3.6-flash...";
 
     const center = map.getCenter();
-    const totalSignals = Math.floor(Math.random() * 14) + 7;
+    const scanCenter = [center.lng, center.lat];
+    const totalSignals = Math.floor(Math.random() * 10) + 6;
     const zoneHash = await sha256Hash(`${center.lat}:${center.lng}`);
+
+    // Déploie les points connectés et les liaisons télémétriques en direct sur la carte
+    renderNearbyDevicesOnMap(scanCenter, totalSignals);
+
+    // Ajuste le zoom pour bien visualiser le maillage local sans bloquer sur une tuile manquante
+    if (map.getZoom() < 14.5) {
+        map.flyTo({ center: scanCenter, zoom: 15.6, pitch: 52, speed: 1.3 });
+    }
 
     signalCountEl.textContent = `${totalSignals} actifs`;
     radarConsole.innerHTML = `
         > Coordonnées : ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}<br>
-        > ${totalSignals} terminaux détectés (500m) • Hash SHA-256 : #${zoneHash}
+        > ${totalSignals} appareils cartographiés (500m) • Hash : #${zoneHash}
     `;
 
-    const fallback = `Zone #${zoneHash} : ${totalSignals} signaux mobiles et IoT actifs. Trafic fluide et maillage P2P sécurisé.`;
-    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} signaux IoT/BLE détectés, chiffrement SHA-256 #${zoneHash}. Donne une analyse tactique en français (2 phrases).`;
+    const fallback = `Zone #${zoneHash} : ${totalSignals} terminaux mobiles et capteurs IoT cartographiés en direct. Liaisons télémétriques stables.`;
+    const prompt = `Analyse radar géospatial AuraGlobeRadarScan-Ai : Coordonnées ${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}, ${totalSignals} appareils détectés et cartographiés sur le radar, hash SHA-256 #${zoneHash}. Donne une analyse tactique en français (2 phrases).`;
 
     aiResponse.textContent = await askGeminiSuperintelligence(prompt, fallback);
 
