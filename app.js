@@ -1,10 +1,9 @@
 // --- CONFIGURATION DE LA SUPERINTELLIGENCE ---
 const GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash"];
 const API_KEY_STORAGE_KEY = "auraglobe_gemini_api_key";
+const WAYPOINTS_STORAGE_KEY = "auraglobe_offline_waypoints";
 
 // --- INITIALISATION CARTE SATELLITE & GLOBE 3D (MapLibre GL) ---
-// maxzoom: 17 sur les sources force MapLibre à sur-échantillonner proprement
-// au lieu d'afficher "Map data not yet available" lors d'un zoom fort (Mode Piéton 3D)
 const mapStyle = {
     version: 8,
     sources: {
@@ -43,15 +42,18 @@ let isGlobeProjection = true;
 let userMarker = null;
 let destMarker = null;
 let radarNodeMarkers = [];
+let waypointMarkers = [];
 let userCoords = [-15.9582, 18.0735];
+let hasRealGpsFix = false;
 let destCoords = null;
 let currentTransportMode = 'driving';
 
-// --- GESTION CENTRALISÉE DES PANNEAUX (Évite tout chevauchement) ---
+// --- GESTION CENTRALISÉE DES PANNEAUX ---
 const streetWalkControls = document.getElementById('street-walk-controls');
 const gpsRouteCard = document.getElementById('gps-route-card');
 const scanResultOverlay = document.getElementById('scan-result-overlay');
 const meshPanel = document.getElementById('mesh-panel');
+const offlineCompassPanel = document.getElementById('offline-compass-panel');
 const navItems = document.querySelectorAll('.nav-item');
 
 function setActiveNavTab(tabName) {
@@ -69,12 +71,12 @@ function hideAllFloatingPanels() {
     gpsRouteCard.classList.add('hidden');
     scanResultOverlay.classList.add('hidden');
     meshPanel.classList.add('hidden');
+    offlineCompassPanel.classList.add('hidden');
 }
 
 map.on('style.load', () => {
     try { map.setProjection({ type: 'globe' }); } catch (e) {}
 
-    // Source GeoJSON pour le tracé d'itinéraire GPS réel
     map.addSource('gps-route-source', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -92,7 +94,6 @@ map.on('style.load', () => {
         }
     });
 
-    // Source GeoJSON pour les liaisons télémétriques radar en direct
     map.addSource('radar-links-source', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -111,7 +112,27 @@ map.on('style.load', () => {
         }
     });
 
+    // Cap direct hors-ligne (ligne magenta pointillée)
+    map.addSource('offline-bearing-source', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+    });
+
+    map.addLayer({
+        id: 'offline-bearing-line',
+        type: 'line',
+        source: 'offline-bearing-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+            'line-color': '#ff007f',
+            'line-width': 3,
+            'line-dasharray': [3, 2],
+            'line-opacity': 0.9
+        }
+    });
+
     addInitialPOIs();
+    renderSavedWaypointsOnMap();
 });
 
 function createMapMarker(lng, lat, type = 'node', popupText = '') {
@@ -120,6 +141,7 @@ function createMapMarker(lng, lat, type = 'node', popupText = '') {
     if (type === 'user') el.classList.add('user-pos');
     if (type === 'poi') el.classList.add('poi-place');
     if (type === 'device') el.classList.add('detected-device');
+    if (type === 'waypoint') el.classList.add('saved-wp');
 
     const marker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
     if (popupText) {
@@ -153,7 +175,6 @@ function renderNearbyDevicesOnMap(centerLngLat, count) {
 
     for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.45);
-        // Rayon entre 40m et 450m autour du point scanné
         const distanceMeters = 40 + Math.floor(Math.random() * 410);
         const radiusDeg = distanceMeters / 111320;
 
@@ -207,10 +228,12 @@ function locateUser(zoomLevel = 16.5, pitchLevel = 55) {
             const lng = pos.coords.longitude;
             const lat = pos.coords.latitude;
             userCoords = [lng, lat];
+            hasRealGpsFix = true;
             if (userMarker) userMarker.remove();
             userMarker = createMapMarker(lng, lat, 'user', `📍 Ma Position (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
             map.flyTo({ center: [lng, lat], zoom: zoomLevel, pitch: pitchLevel, speed: 1.4 });
             locateMeBtn.textContent = "📍";
+            updateOfflineTelemetry();
         },
         () => {
             alert("Activez la localisation GPS de votre téléphone.");
@@ -221,6 +244,256 @@ function locateUser(zoomLevel = 16.5, pitchLevel = 55) {
 }
 
 locateMeBtn.addEventListener('click', () => locateUser(16.5, 55));
+
+
+// --- NAVIGATION GPS 100% HORS-LIGNE & BOUSSOLE TACTIQUE (🧭) ---
+const compassToggleBtn = document.getElementById('compass-toggle-btn');
+const closeCompassBtn = document.getElementById('close-compass-btn');
+const compassRose = document.getElementById('compass-rose');
+const compassTargetArrow = document.getElementById('compass-target-arrow');
+const offlineTargetLabel = document.getElementById('offline-target-label');
+const offlineDistanceVal = document.getElementById('offline-distance-val');
+const offlineBearingVal = document.getElementById('offline-bearing-val');
+const offlineLiveCoords = document.getElementById('offline-live-coords');
+const saveCurrentGpsBtn = document.getElementById('save-current-gps-btn');
+const saveCenterGpsBtn = document.getElementById('save-center-gps-btn');
+const savedWaypointsList = document.getElementById('saved-waypoints-list');
+
+let savedWaypoints = JSON.parse(localStorage.getItem(WAYPOINTS_STORAGE_KEY) || "[]");
+let activeWaypoint = savedWaypoints.length > 0 ? savedWaypoints[0] : null;
+let deviceHeading = 0;
+let gpsWatchId = null;
+
+// Calcul distance (Haversine) en mètres
+function computeHaversineMeters(lon1, lat1, lon2, lat2) {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+}
+
+// Calcul cap géographique (Azimut 0° - 360°)
+function computeBearingDegrees(lon1, lat1, lon2, lat2) {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const toDeg = (rad) => (rad * 180) / Math.PI;
+    const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+    const x =
+        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function formatDistance(meters) {
+    if (meters < 1000) return `${Math.round(meters)} m`;
+    return `${(meters / 1000).toFixed(2)} km`;
+}
+
+function updateCompassVisuals() {
+    compassRose.style.transform = `rotate(${-deviceHeading}deg)`;
+    if (activeWaypoint) {
+        const targetBearing = computeBearingDegrees(
+            userCoords[0],
+            userCoords[1],
+            activeWaypoint.lng,
+            activeWaypoint.lat
+        );
+        const relativeAngle = (targetBearing - deviceHeading + 360) % 360;
+        compassTargetArrow.style.transform = `rotate(${relativeAngle}deg)`;
+    } else {
+        compassTargetArrow.style.transform = `rotate(0deg)`;
+    }
+}
+
+function updateOfflineTelemetry() {
+    offlineLiveCoords.textContent = hasRealGpsFix
+        ? `GPS : ${userCoords[1].toFixed(5)}, ${userCoords[0].toFixed(5)}`
+        : `Pos. Carte : ${userCoords[1].toFixed(5)}, ${userCoords[0].toFixed(5)}`;
+
+    if (!activeWaypoint) {
+        offlineTargetLabel.textContent = "Aucun point sélectionné";
+        offlineDistanceVal.textContent = "-- m";
+        offlineBearingVal.textContent = "Cap --°";
+        if (map.getSource('offline-bearing-source')) {
+            map.getSource('offline-bearing-source').setData({ type: 'FeatureCollection', features: [] });
+        }
+        return;
+    }
+
+    const dist = computeHaversineMeters(userCoords[0], userCoords[1], activeWaypoint.lng, activeWaypoint.lat);
+    const bearing = Math.round(computeBearingDegrees(userCoords[0], userCoords[1], activeWaypoint.lng, activeWaypoint.lat));
+
+    offlineTargetLabel.textContent = `🎯 ${activeWaypoint.name}`;
+    offlineDistanceVal.textContent = formatDistance(dist);
+    offlineBearingVal.textContent = `Cap ${bearing}°`;
+    updateCompassVisuals();
+
+    if (map.getSource('offline-bearing-source')) {
+        map.getSource('offline-bearing-source').setData({
+            type: 'Feature',
+            geometry: {
+                type: 'LineString',
+                coordinates: [userCoords, [activeWaypoint.lng, activeWaypoint.lat]]
+            }
+        });
+    }
+}
+
+function renderSavedWaypointsOnMap() {
+    waypointMarkers.forEach(m => m.remove());
+    waypointMarkers = [];
+    savedWaypoints.forEach(wp => {
+        const m = createMapMarker(wp.lng, wp.lat, 'waypoint', `📌 ${wp.name}\n(${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)})`);
+        waypointMarkers.push(m);
+    });
+}
+
+function renderSavedWaypointsList() {
+    savedWaypointsList.innerHTML = "";
+    if (savedWaypoints.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'sys-msg';
+        empty.textContent = "Aucun point hors-ligne enregistré.";
+        savedWaypointsList.appendChild(empty);
+        return;
+    }
+
+    savedWaypoints.forEach((wp) => {
+        const row = document.createElement('div');
+        row.className = 'waypoint-item' + (activeWaypoint && activeWaypoint.id === wp.id ? ' selected' : '');
+
+        const info = document.createElement('div');
+        info.className = 'wp-info';
+        const dist = computeHaversineMeters(userCoords[0], userCoords[1], wp.lng, wp.lat);
+        info.innerHTML = `<strong>📌 ${wp.name}</strong> • ${formatDistance(dist)}`;
+        info.addEventListener('click', () => {
+            activeWaypoint = wp;
+            renderSavedWaypointsList();
+            updateOfflineTelemetry();
+            map.flyTo({ center: [wp.lng, wp.lat], zoom: 15.5, speed: 1.2 });
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'mini-btn danger';
+        delBtn.textContent = '✕';
+        delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            savedWaypoints = savedWaypoints.filter(item => item.id !== wp.id);
+            localStorage.setItem(WAYPOINTS_STORAGE_KEY, JSON.stringify(savedWaypoints));
+            if (activeWaypoint && activeWaypoint.id === wp.id) {
+                activeWaypoint = savedWaypoints.length > 0 ? savedWaypoints[0] : null;
+            }
+            renderSavedWaypointsOnMap();
+            renderSavedWaypointsList();
+            updateOfflineTelemetry();
+        });
+
+        row.appendChild(info);
+        row.appendChild(delBtn);
+        savedWaypointsList.appendChild(row);
+    });
+}
+
+function saveNewWaypoint(lng, lat, defaultLabel) {
+    const nameInput = prompt("Nom du point GPS hors-ligne :", defaultLabel);
+    if (nameInput === null) return;
+    const cleanName = nameInput.trim() || defaultLabel;
+
+    const newWp = {
+        id: Date.now(),
+        name: cleanName,
+        lng: lng,
+        lat: lat
+    };
+    savedWaypoints.unshift(newWp);
+    localStorage.setItem(WAYPOINTS_STORAGE_KEY, JSON.stringify(savedWaypoints));
+    activeWaypoint = newWp;
+    renderSavedWaypointsOnMap();
+    renderSavedWaypointsList();
+    updateOfflineTelemetry();
+}
+
+function startOfflineSensors() {
+    // Suivi GPS satellite continu sans internet
+    if (navigator.geolocation && gpsWatchId === null) {
+        gpsWatchId = navigator.geolocation.watchPosition(
+            (pos) => {
+                userCoords = [pos.coords.longitude, pos.coords.latitude];
+                hasRealGpsFix = true;
+                if (userMarker) userMarker.remove();
+                userMarker = createMapMarker(userCoords[0], userCoords[1], 'user', `📍 Ma Position (${userCoords[1].toFixed(4)}, ${userCoords[0].toFixed(4)})`);
+                updateOfflineTelemetry();
+                renderSavedWaypointsList();
+            },
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 3000 }
+        );
+    }
+
+    // Capteur magnétique / boussole du smartphone
+    const handleOrientation = (e) => {
+        if (typeof e.webkitCompassHeading === "number") {
+            deviceHeading = e.webkitCompassHeading;
+        } else if (e.alpha !== null) {
+            deviceHeading = (360 - e.alpha) % 360;
+        }
+        updateCompassVisuals();
+    };
+
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        DeviceOrientationEvent.requestPermission().then(res => {
+            if (res === "granted") window.addEventListener("deviceorientation", handleOrientation, true);
+        }).catch(() => {});
+    } else {
+        window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+        window.addEventListener("deviceorientation", handleOrientation, true);
+    }
+}
+
+compassToggleBtn.addEventListener('click', () => {
+    hideAllFloatingPanels();
+    setActiveNavTab('globe');
+    offlineCompassPanel.classList.remove('hidden');
+    startOfflineSensors();
+    renderSavedWaypointsList();
+    updateOfflineTelemetry();
+});
+
+closeCompassBtn.addEventListener('click', () => {
+    offlineCompassPanel.classList.add('hidden');
+});
+
+saveCurrentGpsBtn.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+        return saveNewWaypoint(userCoords[0], userCoords[1], `Point #${savedWaypoints.length + 1}`);
+    }
+    saveCurrentGpsBtn.textContent = "⏳ Fix GPS...";
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            userCoords = [pos.coords.longitude, pos.coords.latitude];
+            hasRealGpsFix = true;
+            if (userMarker) userMarker.remove();
+            userMarker = createMapMarker(userCoords[0], userCoords[1], 'user', `📍 Ma Position`);
+            saveCurrentGpsBtn.textContent = "📌 Sauver Ma Position";
+            saveNewWaypoint(userCoords[0], userCoords[1], `Position #${savedWaypoints.length + 1}`);
+        },
+        () => {
+            saveCurrentGpsBtn.textContent = "📌 Sauver Ma Position";
+            saveNewWaypoint(userCoords[0], userCoords[1], `Repère #${savedWaypoints.length + 1}`);
+        },
+        { enableHighAccuracy: true, timeout: 6000 }
+    );
+});
+
+saveCenterGpsBtn.addEventListener('click', () => {
+    const center = map.getCenter();
+    saveNewWaypoint(center.lng, center.lat, `Cible #${savedWaypoints.length + 1}`);
+});
 
 
 // --- CALCUL D'ITINERAIRE GPS REEL (VOITURE, VELO, PIETON) ---
@@ -260,10 +533,16 @@ async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', plac
             const bounds = new maplibregl.LngLatBounds(startLngLat, startLngLat).extend(endLngLat);
             map.fitBounds(bounds, { padding: 75, maxZoom: 16 });
         } else {
-            routeInfoText.textContent = "Aucun itinéraire routier direct trouvé.";
+            // Repli automatique sur le cap direct hors-ligne si aucune route OSRM
+            const directDist = computeHaversineMeters(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]);
+            const directCap = Math.round(computeBearingDegrees(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]));
+            routeInfoText.textContent = `🧭 Cap direct (Hors-route) : ${formatDistance(directDist)} • Cap ${directCap}°`;
         }
     } catch (e) {
-        routeInfoText.textContent = "Mode hors-ligne : itinéraire routier indisponible.";
+        // Mode 100% hors-ligne : bascule automatique sur distance & cap à vol d'oiseau
+        const directDist = computeHaversineMeters(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]);
+        const directCap = Math.round(computeBearingDegrees(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]));
+        routeInfoText.textContent = `📡 Mode Hors-Ligne : ${formatDistance(directDist)} • Cap ${directCap}°`;
     }
 }
 
@@ -314,7 +593,7 @@ async function searchLocation(query) {
             alert("Lieu introuvable.");
         }
     } catch (e) {
-        alert("Erreur de recherche réseau.");
+        alert("Hors-ligne : utilisez la Boussole 🧭 pour naviguer vers vos points enregistrés.");
     }
     searchGoBtn.textContent = "Go";
 }
@@ -335,7 +614,6 @@ streetViewBtn.addEventListener('click', () => {
     setActiveNavTab('globe');
     streetWalkControls.classList.remove('hidden');
 
-    // Utilise le centre actuel si le GPS n'a pas encore été activé
     const currentCenter = map.getCenter();
     const targetCenter = userMarker ? userCoords : [currentCenter.lng, currentCenter.lat];
 
@@ -384,7 +662,7 @@ pitch3dBtn.addEventListener('click', () => {
 });
 
 
-// --- RADAR ENVIRONNEMENTAL AI (POINTS CONNECTÉS EN DIRECT SUR LA CARTE) ---
+// --- RADAR ENVIRONNEMENTAL AI ---
 const scanBtn = document.getElementById('scan-btn');
 const closeScanOverlay = document.getElementById('close-scan-overlay');
 const radarConsole = document.getElementById('radar-console');
@@ -444,10 +722,8 @@ scanBtn.addEventListener('click', async () => {
     const totalSignals = Math.floor(Math.random() * 10) + 6;
     const zoneHash = await sha256Hash(`${center.lat}:${center.lng}`);
 
-    // Déploie les points connectés et les liaisons télémétriques en direct sur la carte
     renderNearbyDevicesOnMap(scanCenter, totalSignals);
 
-    // Ajuste le zoom pour bien visualiser le maillage local sans bloquer sur une tuile manquante
     if (map.getZoom() < 14.5) {
         map.flyTo({ center: scanCenter, zoom: 15.6, pitch: 52, speed: 1.3 });
     }
@@ -498,7 +774,7 @@ arToggleBtn.addEventListener('click', async () => {
 });
 
 
-// --- MESH P2P (SÉCURISÉ CONTRE XSS) ---
+// --- MESH P2P ---
 const myPeerIdEl = document.getElementById('my-peer-id');
 const copyIdBtn = document.getElementById('copy-id-btn');
 const shareLinkBtn = document.getElementById('share-link-btn');
