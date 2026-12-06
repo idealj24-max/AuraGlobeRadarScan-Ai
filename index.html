@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#05050a">
-    <title>AuraGlobeRadarScan-Ai</title>
+    <title>AuraGlobe</title>
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="style.css">
     <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
@@ -13,17 +13,21 @@
 </head>
 <body>
     <video id="ar-camera-feed" autoplay playsinline muted></video>
+    <canvas id="ar-snapshot-canvas" class="hidden"></canvas>
+
+    <!-- Bouton de capture photo AR flottant (Visible uniquement en mode AR) -->
+    <button id="ar-capture-btn" class="hidden" title="Capturer & Enregistrer le Point AR">📸</button>
 
     <div id="app-container">
-        <!-- Barre de recherche universelle en haut -->
+        <!-- Barre de recherche universelle -->
         <div id="top-search-bar">
-            <input type="text" id="map-search-input" placeholder="🔍 Lieu, hôtel, hôpital, boutique...">
+            <input type="text" id="map-search-input" placeholder="🔍 Lieu ou GPS (ex: 25.3823, -6.0994)...">
             <button id="search-go-btn" class="mini-btn">Go</button>
             <button id="api-key-btn" class="mini-btn api-mini" title="Clé API Gemini">🔑</button>
             <button id="ar-toggle-btn" class="mini-btn ar-btn" title="Caméra AR">📷</button>
         </div>
 
-        <!-- Compteurs compacts en haut -->
+        <!-- Compteurs compacts -->
         <div class="overlay-card top-stats">
             <div class="stat-item">
                 <span class="stat-label">Mesh</span>
@@ -39,22 +43,22 @@
             </div>
         </div>
 
-        <!-- Carte & Globe 3D 100% Plein Écran -->
+        <!-- Carte & Globe 3D -->
         <main id="globe-view">
             <div id="map"></div>
             <div id="radar-sweep-overlay" class="hidden"></div>
         </main>
 
-        <!-- Boutons Flottants toujours accessibles à droite -->
+        <!-- Boutons Flottants -->
         <div class="map-controls-floating">
             <button id="locate-me-btn" class="float-btn" title="Ma position GPS">📍</button>
             <button id="compass-toggle-btn" class="float-btn compass-float-btn" title="Boussole & GPS Hors-Ligne">🧭</button>
-            <button id="toggle-globe-btn" class="float-btn" title="Globe 3D / Vue Rue">🌐</button>
+            <button id="toggle-globe-btn" class="float-btn" title="Globe 3D / Vue Mercator">🌐</button>
             <button id="pitch-3d-btn" class="float-btn" title="Inclinaison 3D">📐</button>
             <button id="street-view-btn" class="float-btn street-btn" title="Mode Piéton 3D 1ère Personne">🚶‍♂️</button>
         </div>
 
-        <!-- Panneau Navigation GPS Hors-Ligne & Boussole Tactique -->
+        <!-- Panneau Boussole & GPS Hors-Ligne -->
         <div id="offline-compass-panel" class="hidden">
             <div class="compass-header">
                 <span>🧭 GPS Hors-Ligne & Boussole</span>
@@ -62,7 +66,6 @@
             </div>
 
             <div class="compass-main-row">
-                <!-- Cadran Boussole -->
                 <div class="compass-dial-wrapper">
                     <div id="compass-rose" class="compass-rose">
                         <span class="dir-n">N</span>
@@ -74,7 +77,6 @@
                     <div class="compass-center-dot"></div>
                 </div>
 
-                <!-- Télémétrie Hors-Ligne -->
                 <div class="compass-telemetry">
                     <div class="tel-target-name" id="offline-target-label">Aucun point sélectionné</div>
                     <div class="tel-metrics">
@@ -88,11 +90,10 @@
                 </div>
             </div>
 
-            <!-- Liste des points GPS enregistrés hors-ligne -->
             <div id="saved-waypoints-list" class="waypoints-list"></div>
         </div>
 
-        <!-- Contrôles d'Immersion Street View 3D (1ère personne) -->
+        <!-- Contrôles Immersion Street View 3D -->
         <div id="street-walk-controls" class="hidden">
             <span class="walk-title">👁️ Immersion Rue 3D</span>
             <div class="walk-btns">
@@ -103,7 +104,7 @@
             </div>
         </div>
 
-        <!-- Panneau Itinéraire GPS (Voiture, Vélo, Piéton) -->
+        <!-- Panneau Itinéraire / Cap Direct -->
         <div id="gps-route-card" class="hidden">
             <div class="route-header">
                 <strong id="route-dest-name">Destination GPS</strong>
@@ -114,10 +115,10 @@
                 <button class="transport-btn" data-mode="cycling">🚲 Vélo</button>
                 <button class="transport-btn" data-mode="walking">🚶 Piéton</button>
             </div>
-            <div id="route-info-text" class="route-metrics">Calcul de l'itinéraire en cours...</div>
+            <div id="route-info-text" class="route-metrics">Calcul en cours...</div>
         </div>
 
-        <!-- Fenêtre Transparente des Résultats du Scan IA -->
+        <!-- Panneau Radar IA -->
         <div id="scan-result-overlay" class="hidden">
             <div class="scan-overlay-header">
                 <span>📡 Diagnostic Radar & Superintelligence</span>
@@ -130,13 +131,13 @@
             </div>
         </div>
 
-        <!-- Barre d'action compacte en bas -->
+        <!-- Barre d'action inférieure -->
         <div id="compact-action-bar">
-            <span class="hint-text">Appuie sur la carte pour un itinéraire GPS</span>
+            <span class="hint-text">Appuie sur la carte pour un point ou itinéraire</span>
             <button id="scan-btn" class="cyber-btn">📡 Activer le Scan</button>
         </div>
 
-        <!-- Panneau Chat P2P Décentralisé -->
+        <!-- Panneau Mesh P2P -->
         <section id="mesh-panel" class="hidden">
             <div class="mesh-header">
                 <div class="my-id-box">
