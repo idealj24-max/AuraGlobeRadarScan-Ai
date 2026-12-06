@@ -13,6 +13,7 @@
     margin: 0;
     padding: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -20,6 +21,7 @@ body {
     color: var(--text-main);
     overflow: hidden;
     height: 100vh;
+    height: 100dvh;
     width: 100vw;
 }
 
@@ -29,6 +31,7 @@ body {
     left: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     object-fit: cover;
     z-index: 0;
     display: none;
@@ -46,6 +49,7 @@ body.ar-active #map {
     position: relative;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
 }
 
@@ -58,6 +62,7 @@ body.ar-active #map {
     height: 44px;
     background: rgba(10, 15, 30, 0.88);
     backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border);
     border-radius: 22px;
     display: flex;
@@ -74,6 +79,7 @@ body.ar-active #map {
     color: var(--text-main);
     font-size: 0.84rem;
     outline: none;
+    min-width: 0;
 }
 
 .mini-btn {
@@ -85,6 +91,7 @@ body.ar-active #map {
     font-size: 0.72rem;
     cursor: pointer;
     margin-left: 4px;
+    flex-shrink: 0;
 }
 
 .mini-btn.danger {
@@ -97,6 +104,11 @@ body.ar-active #map {
     color: #c49eff;
 }
 
+.ar-btn.active {
+    background: rgba(0, 255, 136, 0.28);
+    border-color: #00ff88;
+}
+
 /* Compteurs compacts */
 .overlay-card {
     position: absolute;
@@ -105,6 +117,7 @@ body.ar-active #map {
     right: 12px;
     background: rgba(10, 15, 30, 0.72);
     backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 5px 10px;
@@ -136,6 +149,7 @@ body.ar-active #map {
     inset: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     z-index: 1;
 }
 
@@ -183,6 +197,7 @@ body.ar-active #map {
     border-radius: 50%;
     background: rgba(10, 15, 30, 0.88);
     backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--border);
     color: #fff;
     font-size: 1.15rem;
@@ -208,8 +223,9 @@ body.ar-active #map {
     bottom: 115px;
     left: 12px;
     right: 12px;
-    background: rgba(10, 15, 30, 0.85);
+    background: rgba(10, 15, 30, 0.88);
     backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--primary);
     border-radius: 14px;
     padding: 8px 10px;
@@ -238,8 +254,9 @@ body.ar-active #map {
     bottom: 115px;
     left: 12px;
     right: 12px;
-    background: rgba(10, 15, 30, 0.9);
+    background: rgba(10, 15, 30, 0.92);
     backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border);
     border-radius: 14px;
     padding: 10px 12px;
@@ -286,14 +303,15 @@ body.ar-active #map {
     font-weight: 500;
 }
 
-/* Fenêtre Transparente des Résultats du Scan IA (Affichée uniquement après clic) */
+/* Fenêtre Transparente des Résultats du Scan IA */
 #scan-result-overlay {
     position: absolute;
     bottom: 112px;
     left: 12px;
     right: 12px;
-    background: rgba(10, 15, 30, 0.78);
+    background: rgba(10, 15, 30, 0.84);
     backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--border);
     border-radius: 16px;
     padding: 10px 12px;
@@ -301,7 +319,7 @@ body.ar-active #map {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-height: 42vh;
+    max-height: 44vh;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
 }
 
@@ -345,15 +363,16 @@ body.ar-active #map {
     line-height: 1.35;
 }
 
-/* Barre d'action compacte en bas (Libère 85% de l'écran) */
+/* Barre d'action compacte en bas */
 #compact-action-bar {
     position: absolute;
     bottom: 58px;
     left: 12px;
     right: 12px;
     height: 46px;
-    background: rgba(10, 15, 30, 0.84);
+    background: rgba(10, 15, 30, 0.88);
     backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border: 1px solid var(--border);
     border-radius: 24px;
     padding: 0 8px 0 14px;
@@ -378,6 +397,7 @@ body.ar-active #map {
     font-size: 0.78rem;
     cursor: pointer;
     box-shadow: 0 0 12px rgba(0, 243, 255, 0.35);
+    flex-shrink: 0;
 }
 
 .cyber-btn.small {
@@ -415,14 +435,15 @@ body.ar-active #map {
     bottom: 54px;
     left: 0;
     right: 0;
-    background: rgba(10, 15, 30, 0.94);
+    background: rgba(10, 15, 30, 0.96);
     backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     border-top: 1px solid var(--border);
     padding: 12px 14px;
     border-top-left-radius: 20px;
     border-top-right-radius: 20px;
-    z-index: 30;
-    height: 45vh;
+    z-index: 32;
+    height: 48vh;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -464,6 +485,7 @@ body.ar-active #map {
     color: var(--text-main);
     font-size: 0.8rem;
     outline: none;
+    min-width: 0;
 }
 
 .chat-messages {
@@ -494,6 +516,7 @@ body.ar-active #map {
     padding: 5px 9px;
     border-radius: 8px;
     max-width: 82%;
+    word-break: break-word;
 }
 
 .msg-received {
@@ -504,6 +527,7 @@ body.ar-active #map {
     padding: 5px 9px;
     border-radius: 8px;
     max-width: 82%;
+    word-break: break-word;
 }
 
 .bottom-nav {
