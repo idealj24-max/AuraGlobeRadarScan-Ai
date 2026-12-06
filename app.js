@@ -89,7 +89,7 @@ map.on('style.load', () => {
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
             'line-color': '#00f3ff',
-            'line-width': 6,
+            'line-width': 5,
             'line-opacity': 0.9
         }
     });
@@ -112,7 +112,6 @@ map.on('style.load', () => {
         }
     });
 
-    // Cap direct hors-ligne (ligne magenta pointillée)
     map.addSource('offline-bearing-source', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -264,7 +263,6 @@ let activeWaypoint = savedWaypoints.length > 0 ? savedWaypoints[0] : null;
 let deviceHeading = 0;
 let gpsWatchId = null;
 
-// Calcul distance (Haversine) en mètres
 function computeHaversineMeters(lon1, lat1, lon2, lat2) {
     const R = 6371000;
     const toRad = (deg) => (deg * Math.PI) / 180;
@@ -278,7 +276,6 @@ function computeHaversineMeters(lon1, lat1, lon2, lat2) {
     return R * c;
 }
 
-// Calcul cap géographique (Azimut 0° - 360°)
 function computeBearingDegrees(lon1, lat1, lon2, lat2) {
     const toRad = (deg) => (deg * Math.PI) / 180;
     const toDeg = (rad) => (rad * 180) / Math.PI;
@@ -419,7 +416,6 @@ function saveNewWaypoint(lng, lat, defaultLabel) {
 }
 
 function startOfflineSensors() {
-    // Suivi GPS satellite continu sans internet
     if (navigator.geolocation && gpsWatchId === null) {
         gpsWatchId = navigator.geolocation.watchPosition(
             (pos) => {
@@ -435,7 +431,6 @@ function startOfflineSensors() {
         );
     }
 
-    // Capteur magnétique / boussole du smartphone
     const handleOrientation = (e) => {
         if (typeof e.webkitCompassHeading === "number") {
             deviceHeading = e.webkitCompassHeading;
@@ -496,18 +491,28 @@ saveCenterGpsBtn.addEventListener('click', () => {
 });
 
 
-// --- CALCUL D'ITINERAIRE GPS REEL (VOITURE, VELO, PIETON) ---
+// --- CALCUL D'ITINERAIRE GPS REEL OU CAP DIRECT HORS-ROUTE ---
 const routeDestName = document.getElementById('route-dest-name');
 const routeInfoText = document.getElementById('route-info-text');
 const closeRouteBtn = document.getElementById('close-route-btn');
 
-async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', placeTitle = "Point sélectionné") {
+async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', placeTitle = "Point sélectionné", focusDestination = false) {
     hideAllFloatingPanels();
     setActiveNavTab('globe');
     destCoords = endLngLat;
-    routeDestName.textContent = placeTitle;
+    routeDestName.textContent = `${placeTitle} (${endLngLat[1].toFixed(4)}, ${endLngLat[0].toFixed(4)})`;
     gpsRouteCard.classList.remove('hidden');
-    routeInfoText.textContent = "Calcul de la route réelle...";
+    routeInfoText.textContent = "Localisation et calcul en cours...";
+
+    // Recentrage immédiat sur la position exacte recherchée
+    if (focusDestination) {
+        map.flyTo({
+            center: endLngLat,
+            zoom: 14.5,
+            pitch: 45,
+            speed: 1.4
+        });
+    }
 
     const profile = mode === 'cycling' ? 'bike' : mode === 'walking' ? 'foot' : 'car';
     const url = `https://router.project-osrm.org/route/v1/${profile}/${startLngLat[0]},${startLngLat[1]};${endLngLat[0]},${endLngLat[1]}?overview=full&geometries=geojson`;
@@ -530,19 +535,38 @@ async function calculateRealRoute(startLngLat, endLngLat, mode = 'driving', plac
             const modeLabel = mode === 'cycling' ? '🚲 Vélo' : mode === 'walking' ? '🚶 Piéton' : '🚗 Voiture';
             routeInfoText.textContent = `${modeLabel} : ${distKm} km • Environ ${durMin} min`;
 
-            const bounds = new maplibregl.LngLatBounds(startLngLat, startLngLat).extend(endLngLat);
-            map.fitBounds(bounds, { padding: 75, maxZoom: 16 });
+            if (!focusDestination) {
+                const bounds = new maplibregl.LngLatBounds(startLngLat, startLngLat).extend(endLngLat);
+                map.fitBounds(bounds, { padding: 75, maxZoom: 16 });
+            }
         } else {
-            // Repli automatique sur le cap direct hors-ligne si aucune route OSRM
+            // Aucune route disponible : trace une ligne directe cyan jusqu'au point exact
+            if (map.getSource('gps-route-source')) {
+                map.getSource('gps-route-source').setData({
+                    type: 'Feature',
+                    geometry: {
+                        type: 'LineString',
+                        coordinates: [startLngLat, endLngLat]
+                    }
+                });
+            }
             const directDist = computeHaversineMeters(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]);
             const directCap = Math.round(computeBearingDegrees(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]));
             routeInfoText.textContent = `🧭 Cap direct (Hors-route) : ${formatDistance(directDist)} • Cap ${directCap}°`;
         }
     } catch (e) {
-        // Mode 100% hors-ligne : bascule automatique sur distance & cap à vol d'oiseau
+        if (map.getSource('gps-route-source')) {
+            map.getSource('gps-route-source').setData({
+                type: 'Feature',
+                geometry: {
+                    type: 'LineString',
+                    coordinates: [startLngLat, endLngLat]
+                }
+            });
+        }
         const directDist = computeHaversineMeters(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]);
         const directCap = Math.round(computeBearingDegrees(startLngLat[0], startLngLat[1], endLngLat[0], endLngLat[1]));
-        routeInfoText.textContent = `📡 Mode Hors-Ligne : ${formatDistance(directDist)} • Cap ${directCap}°`;
+        routeInfoText.textContent = `📡 Hors-Ligne (Vol d'oiseau) : ${formatDistance(directDist)} • Cap ${directCap}°`;
     }
 }
 
@@ -550,7 +574,7 @@ map.on('click', (e) => {
     const clickedLngLat = [e.lngLat.lng, e.lngLat.lat];
     if (destMarker) destMarker.remove();
     destMarker = createMapMarker(clickedLngLat[0], clickedLngLat[1], 'poi', "🏁 Destination choisie");
-    calculateRealRoute(userCoords, clickedLngLat, currentTransportMode, `Point (${clickedLngLat[1].toFixed(4)}, ${clickedLngLat[0].toFixed(4)})`);
+    calculateRealRoute(userCoords, clickedLngLat, currentTransportMode, "Point", false);
 });
 
 document.querySelectorAll('.transport-btn').forEach(btn => {
@@ -559,7 +583,7 @@ document.querySelectorAll('.transport-btn').forEach(btn => {
         btn.classList.add('active');
         currentTransportMode = btn.getAttribute('data-mode');
         if (destCoords) {
-            calculateRealRoute(userCoords, destCoords, currentTransportMode, routeDestName.textContent);
+            calculateRealRoute(userCoords, destCoords, currentTransportMode, routeDestName.textContent.split(' (')[0], false);
         }
     });
 });
@@ -573,27 +597,49 @@ closeRouteBtn.addEventListener('click', () => {
 });
 
 
-// --- RECHERCHE DE LIEUX & ITINERAIRE DIRECT ---
+// --- RECHERCHE DE LIEUX OU COORDONNEES EXACTES ---
 const mapSearchInput = document.getElementById('map-search-input');
 const searchGoBtn = document.getElementById('search-go-btn');
 
 async function searchLocation(query) {
     if (!query) return;
     searchGoBtn.textContent = "...";
+
+    // 1. Vérifie si l'utilisateur a écrit des coordonnées GPS directes (ex: "22.7344, -12.4714")
+    const coordMatch = query.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (coordMatch) {
+        const lat = parseFloat(coordMatch[1]);
+        const lng = parseFloat(coordMatch[2]);
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+            if (destMarker) destMarker.remove();
+            destMarker = createMapMarker(lng, lat, 'poi', `🎯 Coordonnées exactes\n(${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+            destMarker.togglePopup();
+            await calculateRealRoute(userCoords, [lng, lat], currentTransportMode, "Coordonnées GPS", true);
+            searchGoBtn.textContent = "Go";
+            return;
+        }
+    }
+
+    // 2. Recherche par nom de ville, quartier, lieu-dit via Nominatim
     try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
         const data = await res.json();
         if (data && data.length > 0) {
             const lat = parseFloat(data[0].lat);
             const lng = parseFloat(data[0].lon);
+            const shortName = data[0].display_name.split(',')[0];
+
             if (destMarker) destMarker.remove();
             destMarker = createMapMarker(lng, lat, 'poi', `📍 ${data[0].display_name}`);
-            calculateRealRoute(userCoords, [lng, lat], currentTransportMode, data[0].display_name.split(',')[0]);
+            destMarker.togglePopup();
+
+            // Centre la caméra sur le lieu trouvé même s'il n'y a pas de route
+            await calculateRealRoute(userCoords, [lng, lat], currentTransportMode, shortName, true);
         } else {
-            alert("Lieu introuvable.");
+            alert("Lieu introuvable. Essayez un autre nom ou entrez des coordonnées (ex: 22.7344, -12.4714).");
         }
     } catch (e) {
-        alert("Hors-ligne : utilisez la Boussole 🧭 pour naviguer vers vos points enregistrés.");
+        alert("Sans connexion internet : entrez directement des coordonnées (ex: 22.7344, -12.4714) ou utilisez la Boussole 🧭.");
     }
     searchGoBtn.textContent = "Go";
 }
